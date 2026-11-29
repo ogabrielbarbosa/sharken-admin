@@ -114,16 +114,41 @@ describe('juntar leads com entrada na Comercial', () => {
   }
   const entry = (leadId: string, stage: string) => pg.query(
     `insert into pipeline_entries (workspace_id, pipeline, lead_id, stage) select workspace_id, 'comercial', id, $2 from leads where id = $1`, [leadId, stage]);
+  const merged = async (leadId: string) => (await pg.query<{ data: Record<string, unknown> }>(
+    `select data from events where lead_id = $1 and type = 'pipeline_etapa' and (data->>'juntado')::boolean`, [leadId])).rows.map((r) => r.data);
+  const by = '00000000-0000-0000-0000-000000000009';
   const entryOf = async (leadId: string) => (await pg.query<{ stage: string }>(`select stage from pipeline_entries where lead_id = $1`, [leadId])).rows.map((r) => r.stage);
 
   it('os dois com entrada: fica a mais avançada', async () => {
     const [a, b] = await pair();
     await entry(a, 'em_conversa');
     await entry(b, 'qualificado');
-    const { kept, removed } = await mergeLeads(db, a, b);
+    const { kept, removed } = await mergeLeads(db, a, b, by);
     expect(kept).toBe(a);
     expect(await entryOf(kept)).toEqual(['qualificado']);
     expect(await entryOf(removed)).toEqual([]);
+    expect(await merged(kept)).toEqual([{ pipeline: 'comercial', from: 'em_conversa', to: 'qualificado', by, automatico: true, juntado: true }]);
+  });
+
+  it('a entrada do que fica vence: nada no histórico', async () => {
+    const [a, b] = await pair();
+    await entry(a, 'negociacao');
+    await entry(b, 'tentando_contato');
+    const { kept } = await mergeLeads(db, a, b, by);
+    expect(await entryOf(kept)).toEqual(['negociacao']);
+    expect(await merged(kept)).toEqual([]);
+  });
+
+  it('Ganho herdado fecha os contatos do que fica', async () => {
+    const [a, b] = await pair();
+    await entry(b, 'ganho');
+    const phone = `55129${String(Date.now()).slice(-8)}`;
+    await pg.query(`insert into contacts (name, phone_e164, lead_id, origin, status, workspace_id) select 'C', $2, id, 'manual', 'em_conversa', workspace_id from leads where id = $1`, [a, phone]);
+    const { kept } = await mergeLeads(db, a, b, by);
+    expect(kept).toBe(a);
+    expect(await entryOf(kept)).toEqual(['ganho']);
+    expect((await pg.query(`select status from contacts where lead_id = $1`, [kept])).rows).toEqual([{ status: 'fechado' }]);
+    expect(await merged(kept)).toEqual([expect.objectContaining({ from: null, to: 'ganho', juntado: true })]);
   });
 
   it('perdido conta como a menos avançada', async () => {
@@ -137,9 +162,10 @@ describe('juntar leads com entrada na Comercial', () => {
   it('só o que sai tem entrada: ela passa para o que fica', async () => {
     const [a, b] = await pair();
     await entry(b, 'negociacao');
-    const { kept } = await mergeLeads(db, a, b);
+    const { kept } = await mergeLeads(db, a, b, by);
     expect(kept).toBe(a);
     expect(await entryOf(kept)).toEqual(['negociacao']);
+    expect(await merged(kept)).toEqual([{ pipeline: 'comercial', from: null, to: 'negociacao', by, automatico: true, juntado: true }]);
   });
 
   it('os links rastreados do material passam para o que fica', async () => {

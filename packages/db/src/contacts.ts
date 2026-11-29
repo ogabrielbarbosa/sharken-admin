@@ -325,6 +325,7 @@ export async function addContactToLead(db: Db, leadId: string, input: { name: st
 /** `comercial`: etapa na Pipeline Comercial; null para quem ainda não entrou nela. */
 export type LeadOption = { id: string; name: string; city: string | null; stage: Lead['stage']; batch_id: string | null; comercial: CommercialStage | null };
 
+/** Busca de lead pelo nome, para ligar um contato. */
 export async function searchLeads(db: Db, term: string, limit = 8): Promise<LeadOption[]> {
   const clean = term.replace(/[,()%*"\\]/g, ' ').trim();
   if (clean.length < 2) return [];

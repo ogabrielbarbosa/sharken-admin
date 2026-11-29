@@ -168,7 +168,8 @@ export async function renameBatchAction(batchId: string, name: string): Promise<
 
 export async function mergeDuplicateAction(form: FormData) {
   const db = await authedDb();
-  await mergeLeads(db, String(form.get('a')), String(form.get('b')));
+  const { user } = await getSession();
+  await mergeLeads(db, String(form.get('a')), String(form.get('b')), user.id);
   revalidatePath('/painel/batches/duplicados');
 }
 

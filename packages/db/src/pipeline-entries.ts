@@ -24,7 +24,8 @@ async function requireEntry(db: Db, leadId: string): Promise<PipelineEntry> {
   return entry;
 }
 
-async function logStage(db: Db, leadId: string, data: { from: CommercialStage | null; to: CommercialStage; by: string | null; automatico: boolean }) {
+/** Registra a troca de etapa no histórico do lead; campos a mais (ex.: `juntado`) vão junto no evento. */
+export async function logStage(db: Db, leadId: string, data: { from: CommercialStage | null; to: CommercialStage; by: string | null; automatico: boolean } & Record<string, unknown>) {
   const { error } = await db.from('events').insert({ lead_id: leadId, type: 'pipeline_etapa', data: { pipeline: 'comercial', ...data } });
   if (error) throw new Error(error.message);
 }
@@ -53,7 +54,7 @@ export async function ensureEntry(db: Db, lead: Pick<Lead, 'id' | 'responsible_i
 /** Contatos que acompanham a etapa: Ganho fecha, Perdido perde. Não contatar e quem já fechou ou perdeu ficam como estão. */
 const KEEP: ContactStatus[] = ['nao_contatar', 'fechado', 'perdido'];
 
-async function syncContacts(db: Db, leadId: string, status: 'fechado' | 'perdido', by: string | null) {
+export async function syncContacts(db: Db, leadId: string, status: 'fechado' | 'perdido', by: string | null) {
   const { data, error } = await db.from('contacts').select('id, status').eq('lead_id', leadId);
   if (error) throw new Error(error.message);
   const ids = ((data ?? []) as { id: string; status: ContactStatus }[]).filter((c) => !KEEP.includes(c.status)).map((c) => c.id);
