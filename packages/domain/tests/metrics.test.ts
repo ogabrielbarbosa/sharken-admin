@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildPendencies, commercialFunnel, pendencyHref, summarizeResults, type ResultRow } from '../src/metrics';
-import { shouldDeleteLead } from '../src/retention';
+import { selectExpired, shouldDeleteLead } from '../src/retention';
 
 const row = (over: Partial<ResultRow> = {}): ResultRow => ({
   flow: 'sem_site', business_type: 'pet shop', contacted: true, opened: true, replied: false, sold: false, ...over,
@@ -67,7 +67,7 @@ describe('pendências', () => {
 describe('retenção', () => {
   const now = new Date('2026-11-06T12:00:00Z');
   const ago = (d: number) => new Date(now.getTime() - d * 86_400_000).toISOString();
-  const lead = (over = {}) => ({ stage: 'descartado', commercial: 'perdido', created_at: ago(400), contacted_at: ago(181), follow_up_at: null, responded_at: null, hasClient: false, ...over }) as never;
+  const lead = (over = {}) => ({ stage: 'descartado', commercial: 'perdido', created_at: ago(400), contacted_at: ago(181), follow_up_at: null, responded_at: null, hasClient: false, hasContact: false, ...over }) as never;
   it('remove lead sem resposta depois de 180 dias', () => {
     expect(shouldDeleteLead(lead(), now)).toBe(true);
     expect(shouldDeleteLead(lead({ contacted_at: ago(179) }), now)).toBe(false);
@@ -91,5 +91,30 @@ describe('retenção', () => {
   });
   it('ainda expira quem só está em Novo lead ou Tentando contato, ou fora da pipeline', () => {
     for (const commercial of ['novo_lead', 'tentando_contato', null]) expect(shouldDeleteLead(lead({ commercial }), now)).toBe(true);
+  });
+  it('preserva quem tem contato no CRM, mesmo em Novo lead sem resposta', () => {
+    expect(shouldDeleteLead(lead({ commercial: 'novo_lead', hasContact: true }), now)).toBe(false);
+    expect(shouldDeleteLead(lead({ commercial: 'novo_lead', hasContact: false }), now)).toBe(true);
+  });
+});
+
+describe('selectExpired (mapeamento do cron)', () => {
+  const base = { created_at: ago0(400), contacted_at: null, follow_up_at: null, responded_at: null };
+  function ago0(d: number) { return new Date(new Date('2026-11-06T12:00:00Z').getTime() - d * 86_400_000).toISOString(); }
+  const now = new Date('2026-11-06T12:00:00Z');
+  it('lê os embeds (lista ou objeto) e protege cliente e contato', () => {
+    const rows = [
+      { id: 'velho', ...base, clients: [], contacts: [], entries: [{ stage: 'novo_lead' as const }] },
+      { id: 'contato', ...base, clients: [], contacts: [{ id: 'c' }], entries: { stage: 'novo_lead' as const } },
+      { id: 'cliente', ...base, clients: { id: 'x' }, contacts: [], entries: [] },
+      { id: 'conversa', ...base, clients: [], contacts: [], entries: [{ stage: 'em_conversa' as const }] },
+    ];
+    expect(selectExpired(rows, now).expired.map((r) => r.id)).toEqual(['velho']);
+  });
+  it('pula a linha cujo embed não veio', () => {
+    const rows = [{ id: 'a', ...base, clients: [], entries: [] }, { id: 'b', ...base, clients: [], contacts: [] }];
+    const out = selectExpired(rows, now);
+    expect(out.expired).toEqual([]);
+    expect(out.skipped.map((r) => r.id)).toEqual(['a', 'b']);
   });
 });
