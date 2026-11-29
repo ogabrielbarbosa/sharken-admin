@@ -3,7 +3,7 @@ import { STALE } from '@lps/db';
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Lead } from '@lps/domain';
-import { STALE_NOTICE } from '@/components/pipeline/board';
+import { STALE_NOTICE } from '@/components/pipeline/stage-action';
 import { LinkModal } from '@/components/pipeline/link-modal';
 
 const router = vi.hoisted(() => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }));

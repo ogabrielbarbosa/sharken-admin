@@ -1,12 +1,13 @@
-import type { ChatState, ContactStatus, Lead } from '@lps/domain';
-import { History, Loader2, MessagesSquare } from 'lucide-react';
+import type { ChatState, ContactStatus, Lead, PipelineEntry } from '@lps/domain';
+import { CalendarClock, Check, Eye, EyeOff, History, Loader2, MessagesSquare, Plus } from 'lucide-react';
 import Link, { useLinkStatus } from 'next/link';
 import { createContext, useContext, type ReactNode } from 'react';
 import { QuickLinks } from '@/components/leads/quick-links';
 import { Status } from '@/components/ui';
 import type { Member } from '@/lib/members';
 import { crmHref, STATUS_LABEL } from '@/lib/crm';
-import { leadMeta, siteLabel } from '@/lib/lead-labels';
+import { daysInStage, type MaterialOpened } from '@/lib/commercial-board';
+import { formatDateTime, leadMeta, siteLabel } from '@/lib/lead-labels';
 import { ResponsiblePicker } from './responsible-picker';
 
 export type CardContact = { id: string; status: ContactStatus; chat_state?: ChatState };
@@ -154,4 +155,98 @@ function StageCard({ lead, href, active, contacts, drag }: {
     default:
       return <LinkCard lead={lead} href={href} active={active} drag={drag}><span className="text-muted-foreground">{lead.exit_reason ?? STAGE_LABEL[lead.stage]}</span></LinkCard>;
   }
+}
+
+// ── Pipeline Comercial ──────────────────────────────────────────────────
+
+const MATERIAL_LABEL = { pagina: 'Página', video: 'Vídeo' } as const;
+
+/** O material em Qualificado: cada um com o link já colado (✓) ou faltando (+). Clicar abre o campo para colar. */
+function MaterialToPaste({ lead, materialHref }: { lead: Lead; materialHref: (kind: 'pagina' | 'video') => string }) {
+  const has = { pagina: !!lead.page_url, video: !!lead.loom_url };
+  const missing = (['pagina', 'video'] as const).filter((k) => !has[k]);
+  return (
+    <span className="flex flex-wrap items-center gap-1.5">
+      <span className="text-muted-foreground">{missing.length ? `Falta ${missing.map((k) => MATERIAL_LABEL[k].toLowerCase()).join(' e ')}` : 'Material pronto'}</span>
+      {(['pagina', 'video'] as const).map((k) => (
+        <Link
+          key={k}
+          href={materialHref(k)}
+          scroll={false}
+          draggable={false}
+          data-tip={has[k] ? `Trocar o link ${k === 'pagina' ? 'da página' : 'do vídeo'}` : `Colar o link ${k === 'pagina' ? 'da página' : 'do vídeo'}`}
+          className={`pointer-events-auto inline-flex h-6 items-center gap-1 rounded-md border px-1.5 hover:bg-accent ${has[k] ? 'border-border text-muted-foreground' : 'border-dashed border-neutral-500 text-foreground'}`}
+        >
+          {has[k] ? <Check className="size-3" /> : <Plus className="size-3" />}{MATERIAL_LABEL[k]}
+        </Link>
+      ))}
+    </span>
+  );
+}
+
+/** Em Material enviado: se a pessoa abriu a página e o vídeo (primeiro clique), ou "Não abriu". */
+function Opened({ opened }: { opened: MaterialOpened }) {
+  if (!opened.length) return <span className="inline-flex items-center gap-1 text-muted-foreground"><EyeOff className="size-3" />Não abriu</span>;
+  return (
+    <span className="flex flex-col gap-0.5">
+      {opened.map((o) => (
+        <span key={o.kind} className="inline-flex items-center gap-1 text-success"><Eye className="size-3" />{o.kind === 'pagina' ? 'Página aberta' : 'Vídeo aberto'} · {formatDateTime(o.at)}</span>
+      ))}
+    </span>
+  );
+}
+
+export type EntryCardProps = {
+  entry: Pick<PipelineEntry, 'stage' | 'stage_changed_at' | 'responsible_id' | 'lost_reason'>;
+  lead: Lead;
+  /** Batch de onde o lead veio, ou "Manual". */
+  origin: string;
+  /** Para onde o clique leva: a conversa (um contato) ou a lista de conversas. */
+  href: string;
+  active?: boolean;
+  contactsCount: number;
+  now: Date;
+  drag?: CardDrag;
+  /** Em Qualificado: endereço do campo para colar a página ou o vídeo. */
+  materialHref?: (kind: 'pagina' | 'video') => string;
+  /** Em Material enviado: o que foi aberto. Ausente quando o material não saiu por link rastreado. */
+  opened?: MaterialOpened;
+};
+
+/** Cartão da Pipeline Comercial: nome, origem, responsável da entrada, dias na etapa, retorno e o que importa na etapa. */
+export function EntryCard({ entry, lead, origin, href, active, contactsCount, now, drag, materialHref, opened }: EntryCardProps) {
+  const { members, pending, assign } = useContext(ResponsibleContext);
+  return (
+    <Shell lead={lead} active={active} drag={drag}>
+      <Link href={href} scroll={false} draggable={false} aria-label={lead.name} className="absolute inset-0 rounded-md hover:bg-accent/40">
+        <Pending />
+      </Link>
+      <span className="pointer-events-none relative block">
+        <span className="flex items-start gap-2">
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-medium">{lead.name}</span>
+            <span className="block truncate text-xs text-muted-foreground">{[origin, leadMeta(lead)].filter(Boolean).join(' · ')}</span>
+          </span>
+          <ResponsiblePicker leadName={lead.name} value={entry.responsible_id} members={members} disabled={pending} onChange={(id) => assign(lead.id, id)} />
+        </span>
+        <span className="mt-2 flex items-center justify-between gap-2 text-xs">
+          <span className="min-w-0 truncate text-muted-foreground">{daysInStage(entry.stage_changed_at, now)}</span>
+          <QuickLinks lead={lead} />
+        </span>
+        {(lead.next_action_at || contactsCount > 1) && (
+          <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            {lead.next_action_at && (
+              <span className={`inline-flex items-center gap-1 ${new Date(lead.next_action_at) <= now ? 'text-warning' : ''}`} data-tip={lead.next_action_note ?? undefined}>
+                <CalendarClock className="size-3" />Retorno · {formatDateTime(lead.next_action_at)}
+              </span>
+            )}
+            {contactsCount > 1 && <span className="inline-flex items-center gap-1"><MessagesSquare className="size-3" />{plural(contactsCount, 'conversa', 'conversas')}</span>}
+          </span>
+        )}
+        {entry.stage === 'qualificado' && materialHref && <span className="mt-1.5 block text-xs"><MaterialToPaste lead={lead} materialHref={materialHref} /></span>}
+        {entry.stage === 'material_enviado' && opened && <span className="mt-1.5 block text-xs"><Opened opened={opened} /></span>}
+        {entry.stage === 'perdido' && entry.lost_reason && <span className="mt-1.5 block truncate text-xs text-muted-foreground">{entry.lost_reason}</span>}
+      </span>
+    </Shell>
+  );
 }

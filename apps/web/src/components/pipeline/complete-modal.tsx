@@ -14,7 +14,7 @@ import { AutoRefresh } from '@/components/ui/auto-refresh';
 import { CopyButton } from '@/components/ui/copy-button';
 import { completeInfoAction, discardAction, saveLeadFieldAction } from '@/app/painel/batches/[id]/actions';
 import { flowLabel, leadMeta } from '@/lib/lead-labels';
-import { Notice, useStageAction } from './board';
+import { Notice, useStageAction } from './stage-action';
 import { Modal } from './modal';
 
 const fullUrl = (url: string) => (/^https?:/i.test(url) ? url : `https://${url}`);

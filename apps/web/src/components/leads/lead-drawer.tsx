@@ -11,7 +11,7 @@ import { NoteField } from './note-field';
 import { EnrichmentInfo } from './enrichment-info';
 import { LeadLinks } from './lead-links';
 import { discardAction, qualifyAction } from '@/app/painel/batches/[id]/actions';
-import { Notice, useStageAction } from '@/components/pipeline/board';
+import { Notice, useStageAction } from '@/components/pipeline/stage-action';
 import { siteLabel, leadMeta, instagramLabel } from '@/lib/lead-labels';
 
 /**

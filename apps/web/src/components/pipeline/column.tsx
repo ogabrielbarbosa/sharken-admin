@@ -9,14 +9,15 @@ const Count = ({ n }: { n: number }) => (
  * Uma coluna do quadro. No celular só a aba ativa aparece; no desktop, todas lado a lado,
  * cada uma num painel com cabeçalho fixo e rolagem própria.
  * Com `onCollapse`, a coluna pode ser recolhida numa faixa estreita (`collapsed`) que expande ao clicar.
- * Com `trash.armed` (um cartão sendo arrastado), a coluna vira uma lixeira: soltar ali chama `trash.onDrop`.
+ * Com `trash.armed` (um cartão sendo arrastado), a coluna vira uma lixeira: soltar ali chama `trash.onDrop`
+ * (`trash.label` troca o "Solte para descartar").
  * Com `trash`, no desktop a coluna fica presa na borda direita do quadro: recolhida sempre,
  * aberta só durante o arraste, para estar à mão mesmo quando o quadro não cabe na tela.
  * Com `target` (o cartão arrastado pode vir para cá), a coluna se destaca e soltar ali chama `target.onDrop`.
  */
 export function Column({ label, count, visible, collapsed, onExpand, onCollapse, headerStart, empty, trash, target, children }: {
   label: string; count: number; visible: boolean; collapsed?: boolean; onExpand?: () => void; onCollapse?: () => void;
-  headerStart?: ReactNode; empty?: string; trash?: { armed: boolean; onDrop: () => void }; target?: { onDrop: () => void }; children: ReactNode;
+  headerStart?: ReactNode; empty?: string; trash?: { armed: boolean; onDrop: () => void; label?: string }; target?: { onDrop: () => void }; children: ReactNode;
 }) {
   const show = visible ? 'flex' : 'hidden md:flex';
   const ref = useRef<HTMLElement>(null);
@@ -67,7 +68,7 @@ export function Column({ label, count, visible, collapsed, onExpand, onCollapse,
         <div className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 rounded-lg bg-background text-sm">
           <div className={`absolute inset-0 rounded-lg ${over ? 'bg-destructive-subtle' : 'bg-destructive/[0.04]'}`} />
           <Trash2 className={`relative size-6 transition-transform ${over ? 'scale-125' : ''}`} />
-          <span className="relative">Solte para descartar</span>
+          <span className="relative">{trash?.label ?? 'Solte para descartar'}</span>
         </div>
       )}
       <div className="flex h-9 shrink-0 items-center gap-2 px-1 md:h-11 md:px-3">

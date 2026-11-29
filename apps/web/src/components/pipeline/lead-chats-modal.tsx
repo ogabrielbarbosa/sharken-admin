@@ -1,11 +1,12 @@
 'use client';
 
 import type { ChatState, Contact, Lead } from '@lps/domain';
-import { ChevronRight, FileText, Plus } from 'lucide-react';
+import { ChevronRight, FileText, MessageCircle, Plus } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import { addLeadContactAction } from '@/app/painel/batches/[id]/actions';
+import { openConversationAction } from '@/app/painel/pipeline/actions';
 import { Avatar } from '@/components/crm/avatar';
 import { Button, ErrorNote, Input, LinkButton, Status } from '@/components/ui';
 import { crmHref, formatPhone, listTime, STATUS_LABEL } from '@/lib/crm';
@@ -46,9 +47,42 @@ function AddNumber({ lead }: { lead: Lead }) {
   );
 }
 
-/** Lead em Pronto para abordar: todas as conversas (números) ligadas a ele, com o estado de cada uma. */
-export function LeadChatsModal({ lead, contacts, closeHref, now }: { lead: Lead; contacts: Contact[]; closeHref: string; now: string }) {
+/**
+ * Abre a conversa do lead pelo celular dele (cria o contato no CRM se ainda não existe).
+ * Se o telefone já é contato de outro lead, avisa antes de ir, porque a conversa mostra os links do outro.
+ */
+function OpenConversation({ lead }: { lead: Lead }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  const [out, setOut] = useState<{ error: string } | { warning: string; href: string } | null>(null);
+  const open = () => start(async () => {
+    const r = await openConversationAction(lead.id);
+    if (!r.ok) { setOut({ error: r.error }); return; }
+    if (r.warning) { setOut({ warning: r.warning, href: r.href }); router.refresh(); return; }
+    router.push(r.href);
+  });
+  return (
+    <div className="space-y-2 px-4 py-3">
+      {out && 'warning' in out ? (
+        <>
+          <p role="status" className="rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning">{out.warning}</p>
+          <LinkButton href={out.href}><MessageCircle />Ir para a conversa</LinkButton>
+        </>
+      ) : (
+        <Button disabled={pending} onClick={open}><MessageCircle />Abrir conversa</Button>
+      )}
+      {out && 'error' in out && <ErrorNote>{out.error}</ErrorNote>}
+    </div>
+  );
+}
+
+/**
+ * Todas as conversas (números) ligadas ao lead, com o estado de cada uma.
+ * Com `openConversation` (Pipeline Comercial), o lead sem conversa e com celular ganha o botão "Abrir conversa".
+ */
+export function LeadChatsModal({ lead, contacts, closeHref, now, openConversation }: { lead: Lead; contacts: Contact[]; closeHref: string; now: string; openConversation?: boolean }) {
   const at = new Date(now);
+  const canOpen = openConversation && contacts.length === 0 && !!lead.phone_e164;
   return (
     <Modal
       title={lead.name}
@@ -65,7 +99,12 @@ export function LeadChatsModal({ lead, contacts, closeHref, now }: { lead: Lead;
         <p className="px-4 pb-1 pt-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
           {contacts.length === 0 ? 'Nenhuma conversa' : contacts.length === 1 ? '1 conversa' : `${contacts.length} conversas`}
         </p>
-        {contacts.length === 0 && <p className="px-4 py-3 text-sm text-muted-foreground">Este lead ainda não tem contato no CRM. Adicione um número abaixo ou ligue uma conversa a ele pelo CRM.</p>}
+        {contacts.length === 0 && (
+          <p className="px-4 py-3 text-sm text-muted-foreground">
+            {canOpen ? 'Este lead ainda não tem conversa no CRM. Abra pelo celular dele ou adicione outro número abaixo.' : 'Este lead ainda não tem contato no CRM. Adicione um número abaixo ou ligue uma conversa a ele pelo CRM.'}
+          </p>
+        )}
+        {canOpen && <OpenConversation lead={lead} />}
         <ul>
           {contacts.map((c) => {
             const status = STATUS_LABEL[c.status];
