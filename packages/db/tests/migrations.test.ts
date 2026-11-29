@@ -38,7 +38,7 @@ describe('migrações', () => {
     );
     expect(rows.map((r) => r.relname)).toEqual([
       'apify_runs', 'batch_leads', 'batches', 'calls', 'charges', 'clients', 'contacts', 'contracts', 'do_not_contact', 'email_links', 'emails', 'events',
-      'jobs', 'lead_assets', 'lead_duplicate_dismissals', 'leads', 'messages', 'pages', 'platform_admins', 'quick_replies', 'responsible_events', 'search_terms', 'service_catalog', 'services', 'sites', 'user_profiles', 'videos', 'whatsapp_connection',
+      'jobs', 'lead_assets', 'lead_duplicate_dismissals', 'leads', 'material_links', 'messages', 'pages', 'pipeline_entries', 'platform_admins', 'quick_replies', 'responsible_events', 'search_terms', 'service_catalog', 'services', 'sites', 'user_profiles', 'videos', 'whatsapp_connection',
       'workspace_apify', 'workspace_billing', 'workspace_email', 'workspace_invites', 'workspace_members', 'workspaces',
     ]);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
@@ -216,5 +216,55 @@ describe('migrações', () => {
       { dedupe_key: 'k5', status: 'pendente', error: null },
       { dedupe_key: 'k6', status: 'concluido', error: null },
     ]);
+  });
+  it('0038: preenche pipeline_entries pela regra de legacyStage e conta aberturas do material', async () => {
+    const old = await migrated('0037');
+    await old.exec(TEST_WORKSPACE_DEFAULTS);
+    const seed = async (placeId: string, stage: string, statuses: string[] = []) => {
+      const { rows } = await old.query<{ id: string }>(`insert into leads (place_id, name, stage) values ('${placeId}', 'x', '${stage}') returning id`);
+      for (const [i, st] of statuses.entries()) {
+        await old.query(`insert into contacts (name, phone_e164, origin, status, lead_id) values ('c', '5511900${placeId.slice(1)}${i}0000', 'manual', '${st}', '${rows[0]!.id}')`);
+      }
+      return rows[0]!.id;
+    };
+    await seed('b1', 'pagina');
+    await seed('b2', 'crm', ['perdido', 'fechado']);
+    await seed('b3', 'crm', ['novo']);
+    await seed('b4', 'vendido');
+    await seed('b5', 'sem_interesse');
+    await seed('b6', 'descartado');
+    await seed('b7', 'analisando');
+    await seed('b8', 'nao_contatar');
+    await old.exec(readFileSync(join(dir, '0038_pipeline_comercial.sql'), 'utf8'));
+
+    const { rows } = await old.query<{ place_id: string; stage: string; pipeline: string }>(
+      `select l.place_id, e.stage, e.pipeline from pipeline_entries e join leads l on l.id = e.lead_id order by l.place_id`,
+    );
+    expect(rows).toEqual([
+      { place_id: 'b1', stage: 'novo_lead', pipeline: 'comercial' },
+      { place_id: 'b2', stage: 'ganho', pipeline: 'comercial' },
+      { place_id: 'b3', stage: 'novo_lead', pipeline: 'comercial' },
+      { place_id: 'b4', stage: 'ganho', pipeline: 'comercial' },
+      { place_id: 'b5', stage: 'perdido', pipeline: 'comercial' },
+    ]);
+
+    const lead = await old.query<{ id: string; workspace_id: string }>(`select id, workspace_id from leads where place_id = 'b1'`);
+    const { id, workspace_id } = lead.rows[0]!;
+    await expect(
+      old.query(`insert into pipeline_entries (workspace_id, lead_id, stage) values ('${workspace_id}', '${id}', 'em_conversa')`),
+    ).rejects.toThrow(/duplicate key|unique/);
+
+    const link = await old.query<{ id: string }>(
+      `insert into material_links (workspace_id, lead_id, kind, url) values ('${workspace_id}', '${id}', 'pagina', 'https://x.test/p') returning id`,
+    );
+    const lid = link.rows[0]!.id;
+    const url = await old.query<{ u: string }>(`select material_link_click('${lid}', true) as u`);
+    expect(url.rows[0]!.u).toBe('https://x.test/p');
+    await old.query(`select material_link_click('${lid}', true)`);
+    await old.query(`select material_link_click('${lid}', false)`);
+    const after = await old.query<{ clicks: number }>(`select clicks from material_links where id = '${lid}'`);
+    expect(after.rows[0]!.clicks).toBe(2);
+    const ev = await old.query<{ data: { kind: string; link_id: string } }>(`select data from events where type = 'material_aberto' and lead_id = '${id}'`);
+    expect(ev.rows).toEqual([{ data: { kind: 'pagina', link_id: lid } }]);
   });
 });
