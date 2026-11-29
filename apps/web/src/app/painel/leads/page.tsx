@@ -1,13 +1,12 @@
 import { LEADS_PAGE, listAllLeads, listBatches, NO_BATCH } from '@lps/db';
-import { BATCH_SOURCE_LABEL, batchSource, columnOf, formatPhone, PIPELINE_COLUMNS, prospectedNiches, sameNiche } from '@lps/domain';
+import { BATCH_SOURCE_LABEL, batchSource, COMMERCIAL_STAGES, prospectedNiches, sameNiche, type CommercialStage, type LeadStage } from '@lps/domain';
 import { workspaceHasApify } from '@lps/integrations';
 import { ChevronLeft, ChevronRight, Plus, Search, Users } from 'lucide-react';
-import Link from 'next/link';
 import { NewLeadDrawer } from '@/components/leads/new-lead-drawer';
 import { Topbar } from '@/components/layout/topbar';
 import { LeadsHeader } from '@/components/leads/leads-header';
-import { QuickLinks } from '@/components/leads/quick-links';
-import { Badge, Card, EmptyState, Input, LinkButton, Select, Table } from '@/components/ui';
+import { LeadsTable } from '@/components/leads/leads-table';
+import { EmptyState, Input, LinkButton, Select } from '@/components/ui';
 import { authedDb, getSession } from '@/lib/auth';
 import { batchLabel } from '@/lib/batch-context';
 import { formatDate } from '@/lib/lead-labels';
@@ -15,15 +14,22 @@ import { formatDate } from '@/lib/lead-labels';
 type Params = { q?: string; batch?: string; nicho?: string; fonte?: string; etapa?: string; pagina?: string; novo?: string };
 const HERE = '/painel/leads';
 
+/** Filtro "Etapa": as etapas da Comercial, mais as duas que vêm antes dela (pelo `leads.stage`). */
+const STAGE_FILTERS: { value: string; label: string; commercial?: CommercialStage[]; stages?: LeadStage[] }[] = [
+  { value: 'analisando', label: 'Analisando', stages: ['analisando'] },
+  ...COMMERCIAL_STAGES.map((s) => ({ value: s.key, label: s.label, commercial: [s.key] })),
+  { value: 'descartado', label: 'Descartado', stages: ['descartado'] },
+];
+
 /** Todos os leads do workspace, com o que foi buscado, a fonte e os batches em que cada um apareceu. */
 export default async function LeadsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const params = await searchParams;
   const q = params.q?.trim() ?? '';
-  const column = PIPELINE_COLUMNS.find((c) => c.key === params.etapa);
+  const column = STAGE_FILTERS.find((c) => c.value === params.etapa);
   const page = Math.max(1, Math.floor(Number(params.pagina)) || 1);
   const db = await authedDb();
   const batches = await listBatches(db);
-  const byId = new Map(batches.map((b) => [b.id, b]));
+  const byId = Object.fromEntries(batches.map((b) => [b.id, b]));
 
   const noBatch = params.batch === NO_BATCH;
   const filtered = !!(params.batch || params.nicho || params.fonte);
@@ -32,7 +38,7 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
     .map((b) => b.id);
   const { workspace } = await getSession();
   const [{ leads, total }, apifyConnected] = await Promise.all([
-    listAllLeads(db, { q, noBatch: noBatch && !params.nicho && !params.fonte, batchIds: filtered && !(noBatch && !params.nicho && !params.fonte) ? batchIds : undefined, stages: column?.stages, page }),
+    listAllLeads(db, { q, noBatch: noBatch && !params.nicho && !params.fonte, batchIds: filtered && !(noBatch && !params.nicho && !params.fonte) ? batchIds : undefined, stages: column?.stages, commercial: column?.commercial, page }),
     params.novo ? workspaceHasApify(workspace.id) : true,
   ]);
   const pages = Math.max(1, Math.ceil(total / LEADS_PAGE));
@@ -66,39 +72,13 @@ export default async function LeadsPage({ searchParams }: { searchParams: Promis
             />
             <Select autoSubmit name="nicho" aria-label="Nicho buscado" defaultValue={params.nicho ?? ''} className="w-full sm:w-40" options={[{ value: '', label: 'Todos os nichos' }, ...prospectedNiches(batches).map((n) => ({ value: n, label: n }))]} />
             <Select autoSubmit name="fonte" aria-label="Fonte do batch" defaultValue={params.fonte ?? ''} className="w-full sm:w-40" options={[{ value: '', label: 'Todas as fontes' }, ...Object.entries(BATCH_SOURCE_LABEL).map(([value, label]) => ({ value, label }))]} />
-            <Select autoSubmit name="etapa" aria-label="Etapa" defaultValue={params.etapa ?? ''} className="w-full sm:w-44" options={[{ value: '', label: 'Todas as etapas' }, ...PIPELINE_COLUMNS.map((c) => ({ value: c.key, label: c.label }))]} />
+            <Select autoSubmit name="etapa" aria-label="Etapa" defaultValue={params.etapa ?? ''} className="w-full sm:w-44" options={[{ value: '', label: 'Todas as etapas' }, ...STAGE_FILTERS.map((c) => ({ value: c.value, label: c.label }))]} />
           </div>
         </form>
         {leads.length === 0 ? (
           <EmptyState icon={<Users />} title="Nenhum lead por aqui" description={q || filtered || column ? 'Nenhum lead com esses filtros.' : 'Cadastre um lead ou crie um batch para buscar negócios.'} actions={<LinkButton href={q || filtered || column ? HERE : `${HERE}?novo=1`}>{q || filtered || column ? 'Limpar filtros' : 'Novo lead'}</LinkButton>} />
         ) : (
-          <Card>
-            <Table head={['Lead', 'Links', 'Tipo de negócio', <span key="f" className="whitespace-nowrap">Encontrado em</span>, 'Batch', 'Etapa']}>
-              {leads.map((lead) => {
-                const origin = lead.batch_id ? byId.get(lead.batch_id) : undefined;
-                const found = [...new Set([lead.batch_id, ...lead.found.map((f) => f.batch_id)])].flatMap((id) => (id && byId.has(id) ? [byId.get(id)!] : []));
-                const niches = [...new Set(found.map((b) => b.business_type))];
-                return (
-                  <tr key={lead.id} className="align-top">
-                    <td className="min-w-52 px-4 py-3">
-                      <Link href={`/painel/leads/${lead.id}`} className="font-medium transition-colors hover:text-brand-light">{lead.name}</Link>
-                      <p className="text-xs text-muted-foreground">{[lead.city, lead.phone_raw ?? (lead.phone_e164 && formatPhone(lead.phone_e164))].filter(Boolean).join(' · ') || '—'}</p>
-                      {lead.rating !== null && <p className="text-xs text-subtle-foreground">Nota {String(lead.rating).replace('.', ',')} · {lead.reviews_count} avaliações</p>}
-                    </td>
-                    <td className="px-4 py-3"><QuickLinks lead={lead} /></td>
-                    <td className="px-4 py-3 text-muted-foreground">
-                      {niches.length ? <span tabIndex={0} data-tip={`Nicho buscado: ${niches.join(', ')}`} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/60">{lead.business_type ?? '—'}</span> : (lead.business_type ?? '—')}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{origin ? BATCH_SOURCE_LABEL[batchSource(origin)] : 'Manual'}</td>
-                    <td className="min-w-44 px-4 py-3">
-                      {found.length ? found.map((b) => <Link key={b.id} href={`/painel/batches/${b.id}?lead=${lead.id}`} className="block text-brand-soft hover:underline">{batchLabel(b)} <span className="text-xs text-muted-foreground">{formatDate(b.created_at)}</span></Link>) : <span className="text-muted-foreground">Sem batch</span>}
-                    </td>
-                    <td className="px-4 py-3"><Badge>{PIPELINE_COLUMNS.find((c) => c.key === columnOf(lead.stage))!.label}</Badge></td>
-                  </tr>
-                );
-              })}
-            </Table>
-          </Card>
+          <LeadsTable leads={leads} batchesById={byId} />
         )}
         {(pages > 1 || page > 1) && (
           <div className="mt-4 flex items-center justify-end gap-2 text-sm">

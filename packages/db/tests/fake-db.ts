@@ -3,6 +3,15 @@ import type { Db } from '../src/client';
 import { WORKSPACE_TABLES } from '../src/scope';
 
 type Filter = [string, string, unknown];
+/** Recurso embutido no select, no formato `apelido:tabela(colunas)` ou `apelido:tabela!inner(colunas)`. */
+type Embed = { alias: string; table: string; inner: boolean; columns: string[] };
+
+/** Só os embutidos com apelido; os demais (sem apelido) continuam ignorados, como antes. */
+function parseEmbeds(select: string | undefined): Embed[] {
+  return [...(select ?? '').matchAll(/(\w+):(\w+)(!inner)?\(([^)]*)\)/g)].map(([, alias, table, inner, cols]) => ({
+    alias: alias!, table: table!, inner: !!inner, columns: cols!.split(',').map((c) => c.trim()).filter(Boolean),
+  }));
+}
 
 /** Cliente mínimo com a forma do supabase-js, executando em PGlite. */
 export function fakeDb(pg: PGlite): Db {
@@ -27,6 +36,8 @@ export function fakeDb(pg: PGlite): Db {
       limit: 0,
       offset: 0,
       head: false,
+      count: false,
+      embeds: [] as Embed[],
       conflict: null as { column: string; ignore: boolean } | null,
     };
     const run = async (): Promise<{ data: unknown; error: unknown; count?: number }> => {
@@ -51,7 +62,23 @@ export function fakeDb(pg: PGlite): Db {
       }
       const params: unknown[] = [];
       const p = (v: unknown) => (params.push(v), `$${params.length}`);
-      const conds = s.filters.map(([c, k, v]) => (k === 'in' ? `${c} = any(${p(v)})` : k === '@>' ? `${c} @> ${p(v)}::text[]` : k === 'is' ? `${c} is ${v === null ? 'null' : String(v)}` : k === 'isnot' ? `${c} is not ${v === null ? 'null' : String(v)}` : `${c} ${k} ${p(v)}`));
+      const cond = ([c, k, v]: Filter) => (k === 'in' ? `${c} = any(${p(v)})` : k === '@>' ? `${c} @> ${p(v)}::text[]` : k === 'is' ? `${c} is ${v === null ? 'null' : String(v)}` : k === 'isnot' ? `${c} is not ${v === null ? 'null' : String(v)}` : `${c} ${k} ${p(v)}`);
+      // Embutidos: a chave estrangeira segue a convenção `<tabela no singular>_id` (leads → lead_id).
+      // Filtro `apelido.coluna` vale para as linhas embutidas; `!inner` e `is(apelido, null)` filtram as de cima.
+      const embedOf = (c: string) => s.embeds.find((e) => c === e.alias || c.startsWith(`${e.alias}.`));
+      const embedWhere = (e: Embed, as: string) => [
+        `${as}.${table.replace(/s$/, '')}_id = ${table}.id`,
+        ...s.filters.filter(([c]) => c.startsWith(`${e.alias}.`)).map(([c, k, v]) => cond([`${as}.${c.slice(e.alias.length + 1)}`, k, v])),
+      ].join(' and ');
+      const embedCols = s.embeds.map((e, i) => {
+        const fields = e.columns.map((c) => `'${c}', e${i}.${c}`).join(', ');
+        return `, (select coalesce(json_agg(json_build_object(${fields})), '[]'::json) from ${e.table} e${i} where ${embedWhere(e, `e${i}`)}) as ${e.alias}`;
+      }).join('');
+      const conds = s.filters.filter(([c]) => !embedOf(c)).map(cond);
+      s.embeds.forEach((e, i) => {
+        const empty = s.filters.some(([c, k, v]) => c === e.alias && k === 'is' && v === null);
+        if (e.inner || empty) conds.push(`${empty ? 'not ' : ''}exists (select 1 from ${e.table} x${i} where ${embedWhere(e, `x${i}`)})`);
+      });
       for (const expr of s.ors) {
         // Só o formato `coluna.ilike.valor,coluna.ilike.valor` usado pela busca.
         conds.push('(' + expr.split(',').map((part) => {
@@ -68,9 +95,14 @@ export function fakeDb(pg: PGlite): Db {
         sql = `insert into ${table} (${keys.join(',')}) values (${keys.map((k) => p(enc(s.values[k], k))).join(',')})${onConflict} returning *`;
       } else if (s.op === 'delete') sql = `delete from ${table}${where} returning *`;
       else if (s.op === 'update') sql = `update ${table} set ${keys.map((k) => `${k} = ${p(enc(s.values[k], k))}`).join(',')}${where} returning *`;
-      else sql = `select * from ${table}${where}${s.order.length ? ' order by ' + s.order.join(', ') : ''}${s.limit ? ` limit ${s.limit}` : ''}${s.offset ? ` offset ${s.offset}` : ''}`;
+      else sql = `select *${embedCols} from ${table}${where}${s.order.length ? ' order by ' + s.order.join(', ') : ''}${s.limit ? ` limit ${s.limit}` : ''}${s.offset ? ` offset ${s.offset}` : ''}`;
       try {
         const { rows } = await pg.query(sql, params);
+        if (s.count && !s.head) {
+          const all = sql.replace(/ limit \d+| offset \d+/g, '');
+          const total = (await pg.query<{ n: number }>(`select count(*)::int as n from (${all}) t`, params)).rows[0]!.n;
+          return { data: s.single ? (rows[0] ?? null) : rows, count: total, error: null };
+        }
         if (s.head) return { data: null, count: rows.length, error: null };
         return { data: s.single ? (rows[0] ?? null) : rows, error: null };
       } catch (e) {
@@ -79,7 +111,7 @@ export function fakeDb(pg: PGlite): Db {
     };
     const filter = (k: string) => (c: string, v: unknown) => (s.filters.push([c, k, v]), b);
     const b: Record<string, unknown> = {
-      select: (_c?: string, o?: { count?: string; head?: boolean }) => ((s.head = !!o?.head), b),
+      select: (c?: string, o?: { count?: string; head?: boolean }) => ((s.head = !!o?.head), (s.count = !!o?.count), (s.embeds = parseEmbeds(c)), b),
       insert: (v: Record<string, unknown>) => ((s.op = 'insert'), (s.values = v), b),
       upsert: (v: Record<string, unknown>, o: { onConflict: string; ignoreDuplicates?: boolean }) => (
         (s.op = 'upsert'), (s.values = v), (s.conflict = { column: o.onConflict, ignore: !!o.ignoreDuplicates }), b
@@ -91,6 +123,7 @@ export function fakeDb(pg: PGlite): Db {
       lt: filter('<'),
       lte: filter('<='),
       gte: filter('>='),
+      ilike: filter('ilike'),
       in: filter('in'),
       contains: filter('@>'),
       is: filter('is'),

@@ -1,6 +1,6 @@
 'use client';
 
-import { COMMERCIAL_STAGES, type CommercialStage } from '@lps/domain';
+import { COMMERCIAL_STAGES, OPT_OUT_LOST_REASON, type CommercialStage } from '@lps/domain';
 import { useState } from 'react';
 import { moveEntryAction, setEntryResponsibleAction } from '@/app/painel/pipeline/actions';
 import { groupEntries, pipelineHref, type BoardEntry, type MaterialOpened, type PipelineFilters } from '@/lib/commercial-board';
@@ -20,6 +20,9 @@ const EMPTY: Partial<Record<CommercialStage, string>> = {
   negociacao: 'Nenhuma negociação.',
   ganho: 'Nenhum negócio fechado ainda.',
 };
+
+/** Quem pediu para parar não volta pelo quadro (o servidor também recusa). */
+const OPTED_OUT = 'Esta pessoa pediu para não receber mensagens.';
 
 const LABEL = Object.fromEntries(COMMERCIAL_STAGES.map((s) => [s.key, s.label])) as Record<CommercialStage, string>;
 
@@ -44,7 +47,7 @@ export function CommercialBoard({ entries, origins, contacts, opened, filters, o
   const [dragging, setDragging] = useState<BoardEntry | null>(null);
   const [lost, setLost] = useState<BoardEntry | null>(null);
   const [restore, setRestore] = useState<{ entry: BoardEntry; to: CommercialStage } | null>(null);
-  const { notice, run, pending } = useStageAction();
+  const { notice, run, pending, show } = useStageAction();
   const at = new Date(now);
   const byStage = groupEntries(entries);
 
@@ -54,6 +57,7 @@ export function CommercialBoard({ entries, origins, contacts, opened, filters, o
     return () => {
       setDragging(null);
       if (to === 'perdido') setLost(entry);
+      else if (entry.stage === 'perdido' && entry.lost_reason === OPT_OUT_LOST_REASON) show({ tone: 'warning', text: OPTED_OUT });
       // Bloqueado no painel: voltar tira o bloqueio, então pede confirmação.
       else if (entry.lead.stage === 'nao_contatar') setRestore({ entry, to });
       else run(() => moveEntryAction(entry.lead_id, to));
@@ -122,7 +126,7 @@ export function CommercialBoard({ entries, origins, contacts, opened, filters, o
           );
         })}
       </div>
-      {lost && <LostDialog key={lost.id} leadId={lost.lead_id} leadName={lost.lead.name} from={lost.stage} onClose={() => setLost(null)} />}
+      {lost && <LostDialog key={lost.id} leadId={lost.lead_id} leadName={lost.lead.name} from={lost.stage} onClose={() => setLost(null)} onStale={(text) => show({ tone: 'warning', text })} />}
       {restore && <RestoreDialog key={restore.entry.id} leadId={restore.entry.lead_id} leadName={restore.entry.lead.name} to={restore.to} toLabel={LABEL[restore.to]} onClose={() => setRestore(null)} />}
     </ResponsibleContext.Provider>
   );

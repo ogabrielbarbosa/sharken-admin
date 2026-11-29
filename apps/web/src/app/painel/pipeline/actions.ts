@@ -26,7 +26,7 @@ export async function moveEntryAction(leadId: string, to: CommercialStage, lostR
     const lead = await getLead(db, leadId);
     if (!lead) return { ok: false, error: STALE };
     if (to !== 'perdido' && (lead.stage === 'descartado' || lead.stage === 'nao_contatar')) {
-      const restored = await restoreLead(db, leadId, 'novo', createAdminClient(), user.id);
+      const restored = await restoreLead(db, leadId, createAdminClient(), user.id);
       // A restauração já leva a entrada para Novo lead (perdida pelo descarte ou bloqueio); daqui segue para onde foi solta.
       if (!restored.ok) { refresh(); return restored; }
     }

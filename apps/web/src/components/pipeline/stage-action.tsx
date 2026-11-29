@@ -16,10 +16,12 @@ export function withNotice(href: string, text: string): string {
  * Roda uma ação de etapa e guarda o aviso. Com `closeHref` (modais), um lead que já mudou de etapa
  * fecha o modal e leva o aviso ao quadro pela URL, porque o modal pode ser trocado por outro na recarga.
  */
+export type StageNotice = { tone: 'error' | 'warning'; text: string };
+
 export function useStageAction(closeHref?: string) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [notice, setNotice] = useState<{ tone: 'error' | 'warning'; text: string } | null>(null);
+  const [notice, setNotice] = useState<StageNotice | null>(null);
   const run = (fn: () => Promise<PipelineResult>, after?: (r: PipelineResult) => void) =>
     start(async () => {
       const result = await fn();
@@ -35,10 +37,10 @@ export function useStageAction(closeHref?: string) {
       }
       after?.(result);
     });
-  return { pending, notice, run, clear: () => setNotice(null) };
+  return { pending, notice, run, clear: () => setNotice(null), show: setNotice };
 }
 
-export function Notice({ notice }: { notice: { tone: 'error' | 'warning'; text: string } | null }) {
+export function Notice({ notice }: { notice: StageNotice | null }) {
   if (!notice) return null;
   const cls = notice.tone === 'error' ? 'bg-destructive-subtle text-destructive' : 'bg-warning-subtle text-warning';
   return <p role="status" className={`rounded-md px-3 py-2 text-sm ${cls}`}>{notice.text}</p>;

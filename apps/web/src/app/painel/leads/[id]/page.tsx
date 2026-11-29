@@ -1,6 +1,6 @@
 import {
   batchIdsOfLead, clientsByLead, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
-  listLeadEmails, listLeadWhatsApp, messagePreview, NO_BATCH, REFRESH_LEAD_JOB, workspaceEmailAddress,
+  listLeadEmails, listLeadWhatsApp, messagePreview, REFRESH_LEAD_JOB, workspaceEmailAddress,
 } from '@lps/db';
 import { availableActions, CALL_OUTCOMES, columnOf, describeEvent, formatDuration, formatPhone, instagramHandle, PIPELINE_COLUMNS } from '@lps/domain';
 import { workspaceHasApify } from '@lps/integrations';
@@ -101,7 +101,8 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const handle = instagramHandle(lead.instagram_url);
   const ig = instagramLabel(lead, lead.score_reasons?.find((r) => r.label.startsWith('Instagram'))?.met);
   const crmHref = contact ? `/painel/crm?contato=${contact.id}` : null;
-  const boardHref = `/painel/batches/${lead.batch_id ?? batchIds[0] ?? NO_BATCH}?lead=${id}`;
+  // O batch virou tabela; o quadro é a Pipeline, que abre as conversas do lead.
+  const boardHref = `/painel/pipeline?lead=${id}`;
   const media = lead.instagram_media ?? [];
   const profilePic = media.find((m) => m.kind === 'perfil')?.url ?? null;
   const phone = lead.phone_raw ?? (lead.phone_e164 ? phoneText(lead.phone_e164) : null);

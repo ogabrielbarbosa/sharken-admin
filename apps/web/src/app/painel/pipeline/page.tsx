@@ -63,7 +63,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const closeHref = pipelineHref(filters);
   const kind = query.material === 'pagina' || query.material === 'video' ? query.material : null;
   let modal: React.ReactNode = null;
-  if (open && kind) modal = <LinkModal key={`${open.lead_id}-${kind}`} kind={kind} lead={open.lead} closeHref={closeHref} material />;
+  if (open && kind) modal = <LinkModal key={`${open.lead_id}-${kind}`} kind={kind} lead={open.lead} closeHref={closeHref} />;
   else if (open) modal = <LeadChatsModal key={open.lead_id} lead={open.lead} contacts={contacts[open.lead_id] ?? []} closeHref={closeHref} now={now} openConversation />;
   // Lead de um link compartilhado que não está (mais) no quadro filtrado. Os outros casos chegam por `aviso`.
   const notice = query.aviso && NOTICES.includes(query.aviso) ? query.aviso : query.lead && !open ? STALE : null;

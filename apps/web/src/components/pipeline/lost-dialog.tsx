@@ -1,21 +1,26 @@
 'use client';
 
+import type { PipelineResult } from '@lps/db';
 import type { CommercialStage } from '@lps/domain';
 import { Trash2, Undo2, XCircle } from 'lucide-react';
 import { useState } from 'react';
 import { discardAction, moveEntryAction } from '@/app/painel/pipeline/actions';
 import { Button, Field, Textarea } from '@/components/ui';
 import { Modal } from './modal';
-import { Notice, useStageAction } from './stage-action';
+import { Notice, STALE_NOTICE, useStageAction } from './stage-action';
 
 /**
  * Card solto em Perdido: motivo opcional. De Novo lead, "Descartar" é o atalho da triagem
  * (o lead fica Descartado e a perda leva o motivo "Descartado").
+ * Se o lead já mudou de etapa, o diálogo fecha e `onStale` leva o aviso ao quadro.
  */
-export function LostDialog({ leadId, leadName, from, onClose }: { leadId: string; leadName: string; from: CommercialStage; onClose: () => void }) {
+export function LostDialog({ leadId, leadName, from, onClose, onStale }: { leadId: string; leadName: string; from: CommercialStage; onClose: () => void; onStale: (text: string) => void }) {
   const [reason, setReason] = useState('');
   const { pending, notice, run } = useStageAction();
-  const done = (r: { ok: boolean }) => { if (r.ok) onClose(); };
+  const done = (r: PipelineResult) => {
+    if (r.ok) onClose();
+    else if (r.error === STALE_NOTICE) { onClose(); onStale(r.error); }
+  };
   return (
     <Modal
       title={`Marcar ${leadName} como perdido`}

@@ -1,9 +1,8 @@
-import { canCompleteInfo, canTransition, DISCARD_REASON, normalizeLinkUrl, parseLoomUrl, parsePageUrl, phoneMatchCandidates, instagramHandle, type Lead, type PipelineColumn } from '@lps/domain';
+import { canTransition, DISCARD_REASON, normalizeLinkUrl, parseLoomUrl, parsePageUrl, phoneMatchCandidates, instagramHandle, type Lead } from '@lps/domain';
 import type { Db } from './client';
 import { getContactContext } from './contact';
 import { OPT_OUT_REASON, createContactFromLead, listContactsOfLeads } from './contacts';
 import { getLead, moveLead, updateLead } from './leads';
-import { listAssets } from './lead-assets';
 import { LEAD_NOT_FOUND } from './pages';
 import { moveEntry } from './pipeline-entries';
 
@@ -18,61 +17,6 @@ export const BLOCKED_LEAD = 'Este negócio está na lista de não contatar.';
 export const NO_LEAD_PHONE = 'Este lead não tem celular. Adicione um número.';
 
 const stale = (): PipelineResult => ({ ok: false, error: STALE });
-
-/** Revisar → Completar para os leads escolhidos; quem não está em Revisar fica como está. */
-export async function qualifyLeads(db: Db, leadIds: string[]): Promise<{ moved: number }> {
-  if (!leadIds.length) return { moved: 0 };
-  const { data, error } = await db.from('leads').select().in('id', leadIds).eq('stage', 'revisar');
-  if (error) throw new Error(error.message);
-  const leads = data as Lead[];
-  for (const lead of leads) await moveLead(db, lead, 'completar');
-  return { moved: leads.length };
-}
-
-export async function completeInfo(db: Db, leadId: string): Promise<PipelineResult> {
-  const lead = await getLead(db, leadId);
-  if (!lead || lead.stage !== 'completar') return stale();
-  const check = canCompleteInfo(lead, await listAssets(db, leadId));
-  if (!check.ok) return { ok: false, error: check.reason };
-  await moveLead(db, lead, 'pagina');
-  return { ok: true };
-}
-
-export async function savePageUrl(db: Db, leadId: string, raw: string): Promise<PipelineResult> {
-  const lead = await getLead(db, leadId);
-  if (!lead || !['pagina', 'video', 'crm'].includes(lead.stage)) return stale();
-  const url = parsePageUrl(raw);
-  if (!url) return { ok: false, error: INVALID_LINK };
-  if (lead.stage === 'pagina') await moveLead(db, lead, 'video', { page_url: url });
-  else await updateLead(db, leadId, { page_url: url });
-  return { ok: true };
-}
-
-export async function saveLoomUrl(db: Db, leadId: string, raw: string, actor?: string): Promise<PipelineResult> {
-  const lead = await getLead(db, leadId);
-  if (!lead || !['video', 'crm'].includes(lead.stage)) return stale();
-  const url = parseLoomUrl(raw);
-  if (!url) return { ok: false, error: normalizeLinkUrl(raw) ? NOT_LOOM : INVALID_LINK };
-  // O link é gravado antes do contato, para não se perder se a criação falhar.
-  await updateLead(db, leadId, { loom_url: url });
-  if (lead.stage === 'crm') return { ok: true };
-
-  // Sem celular (só e-mail), entra em Pronto para abordar sem conversa; o número pode ser adicionado depois.
-  if (!lead.phone_e164) {
-    await moveLead(db, lead, 'crm');
-    return { ok: true };
-  }
-  const contact = await createContactFromLead(db, { ...lead, loom_url: url }, actor);
-  await moveLead(db, lead, 'crm', {}, { contact_id: contact.id });
-  return contact.lead_id && contact.lead_id !== lead.id ? { ok: true, warning: OTHER_LEAD_CONTACT } : { ok: true };
-}
-
-export async function stepBack(db: Db, leadId: string, from: 'pagina' | 'video'): Promise<PipelineResult> {
-  const lead = await getLead(db, leadId);
-  if (!lead || lead.stage !== from) return stale();
-  await moveLead(db, lead, from === 'video' ? 'pagina' : 'completar');
-  return { ok: true };
-}
 
 /** Link da página ou do vídeo, em qualquer etapa e sem mover o lead. O envio vai depois, rastreado (prepareMaterial). */
 export async function saveMaterialUrl(db: Db, leadId: string, kind: 'pagina' | 'video', raw: string): Promise<PipelineResult> {
@@ -101,21 +45,16 @@ export async function openLeadConversation(db: Db, leadId: string, actor: string
   return { contactId: contact.id };
 }
 
-const RESTORE_TO: Partial<Record<PipelineColumn, 'revisar' | 'completar' | 'pagina' | 'video'>> = { novo: 'revisar', qualificado: 'completar', pagina: 'pagina', video: 'video' };
-
-/** Descartado ou Não contatar marcado no painel → de volta ao quadro. `all` enxerga todos os workspaces, porque o bloqueio é global. Página e Vídeo pedem o mesmo que no caminho normal. */
-export async function restoreLead(db: Db, leadId: string, column: PipelineColumn, all: Db = db, by: string | null = null): Promise<PipelineResult> {
-  const to = RESTORE_TO[column];
+/**
+ * Descartado ou Não contatar marcado no painel → de volta para Novo lead (`revisar`); a entrada volta junto para Novo lead.
+ * `all` enxerga todos os workspaces, porque o bloqueio é global.
+ */
+export async function restoreLead(db: Db, leadId: string, all: Db = db, by: string | null = null): Promise<PipelineResult> {
   const lead = await getLead(db, leadId);
-  if (!to || !lead || !['descartado', 'nao_contatar'].includes(lead.stage)) return stale();
+  if (!lead || !['descartado', 'nao_contatar'].includes(lead.stage)) return stale();
   if (lead.stage === 'descartado' && (await getContactContext(db, lead)).blocked) return { ok: false, error: BLOCKED_LEAD };
-  if (to === 'pagina' || to === 'video') {
-    const check = canCompleteInfo(lead, await listAssets(db, leadId));
-    if (!check.ok) return { ok: false, error: check.reason };
-  }
-  if (to === 'video' && !lead.page_url) return { ok: false, error: 'Este lead ainda não tem página. Solte em Página.' };
   if (lead.stage === 'nao_contatar' && !(await unblockLead(all, lead))) return { ok: false, error: OPTED_OUT_LEAD };
-  await moveLead(db, lead, to, { exit_reason: null }, { restaurado: true }, { by, automatico: false });
+  await moveLead(db, lead, 'revisar', { exit_reason: null }, { restaurado: true }, { by, automatico: false });
   return { ok: true };
 }
 

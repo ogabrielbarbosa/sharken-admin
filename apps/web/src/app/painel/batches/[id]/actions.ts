@@ -1,10 +1,9 @@
 'use server';
 
 import {
-  addAsset, addContactToLead, createAdminClient, addManualLead, completeInfo, deleteAsset, deleteBatch, enqueueJob, getAsset, getBatch, getLead, listAssets, moveLead, qualifyLeads, restoreLead,
-  savePageUrl, saveLoomUrl, STALE, setResponsible, stepBack, saveLeadNote, updateAsset, type Db, type PipelineResult,
+  addAsset, addContactToLead, addManualLead, deleteAsset, deleteBatch, enqueueJob, getAsset, getBatch, getLead, listAssets, saveLeadNote, updateAsset, type Db,
 } from '@lps/db';
-import { canTransition, isAcceptedMime, manualLead, toMobileE164, MAX_ASSET_BYTES, normalizeLinkUrl, sanitizeFileName, type Lead, type PipelineColumn } from '@lps/domain';
+import { isAcceptedMime, manualLead, toMobileE164, MAX_ASSET_BYTES, normalizeLinkUrl, sanitizeFileName, type Lead } from '@lps/domain';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { authedDb, getSession } from '@/lib/auth';
@@ -55,77 +54,6 @@ export async function addManualLeadAction(batchId: string, form: FormData): Prom
   }
   refresh();
   return known ? { notice: 'Esse negócio já existia. Ele aparece neste batch na etapa em que já estava, com os dados que faltavam.' } : {};
-}
-
-// ── Etapas ──────────────────────────────────────────────────────────────
-
-/** Novo lead → Qualificado. Quem já saiu de Novo lead fica como está. */
-export async function qualifyAction(ids: string[]): Promise<PipelineResult> {
-  const db = await authedDb();
-  const { moved } = await qualifyLeads(db, ids);
-  refresh();
-  if (!moved) return { ok: false, error: STALE };
-  return moved < ids.length ? { ok: true, warning: `${ids.length - moved} já tinham mudado de etapa.` } : { ok: true };
-}
-
-/** Descarta os leads escolhidos. A transição é conferida para cada um. */
-export async function discardAction(ids: string[]): Promise<PipelineResult> {
-  const db = await authedDb();
-  let moved = 0;
-  for (const id of ids) {
-    const lead = await getLead(db, id);
-    if (!lead || !canTransition(lead.stage, 'descartado')) continue;
-    await moveLead(db, lead, 'descartado', { exit_reason: 'Descartado por você' });
-    moved += 1;
-  }
-  refresh();
-  if (!moved) return { ok: false, error: STALE };
-  return moved < ids.length ? { ok: true, warning: `${ids.length - moved} já tinham mudado de etapa.` } : { ok: true };
-}
-
-export async function completeInfoAction(leadId: string): Promise<PipelineResult> {
-  const result = await completeInfo(await authedDb(), leadId);
-  refresh();
-  return result;
-}
-
-export async function savePageUrlAction(leadId: string, url: string): Promise<PipelineResult> {
-  const result = await savePageUrl(await authedDb(), leadId, url);
-  refresh();
-  return result;
-}
-
-export async function saveLoomUrlAction(leadId: string, url: string): Promise<PipelineResult> {
-  const result = await saveLoomUrl(await authedDb(), leadId, url, (await getSession()).user.id);
-  refresh();
-  return result;
-}
-
-export async function stepBackAction(leadId: string, from: 'pagina' | 'video'): Promise<PipelineResult> {
-  if (from !== 'pagina' && from !== 'video') return { ok: false, error: STALE };
-  const result = await stepBack(await authedDb(), leadId, from);
-  refresh();
-  return result;
-}
-
-/** Descartado ou Não contatar → coluna em que o cartão foi solto. */
-export async function restoreAction(leadId: string, column: PipelineColumn): Promise<PipelineResult> {
-  const result = await restoreLead(await authedDb(), leadId, column, createAdminClient(), (await getSession()).user.id);
-  refresh();
-  return result;
-}
-
-/** Responsável pelo lead; nulo deixa sem ninguém. */
-export async function setLeadResponsibleAction(leadId: string, userId: string | null): Promise<PipelineResult> {
-  const db = await authedDb();
-  const { user } = await getSession();
-  try {
-    await setResponsible(db, 'leads', leadId, userId, user.id);
-  } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Não foi possível trocar o responsável.' };
-  }
-  refresh();
-  return { ok: true };
 }
 
 // ── Itens do lead em Qualificado ────────────────────────────────────────

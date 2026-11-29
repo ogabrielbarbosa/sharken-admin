@@ -17,8 +17,7 @@ import {
   MEDIA_BUCKET,
   mediaExtension,
   retryMessage,
-  saveLoomUrl,
-  savePageUrl,
+  saveMaterialUrl,
   sendMessage,
   openChat,
   setChatState,
@@ -106,13 +105,13 @@ async function leadOf(db: Awaited<ReturnType<typeof authedDb>>, contactId: strin
   return contact.lead_id;
 }
 
-/** Link da página ou do Loom do lead ligado ao contato. Em `crm` só grava o link, sem mudar de etapa. */
+/** Link da página ou do Loom do lead ligado ao contato. Só grava o link, sem mudar de etapa. */
 export async function updateContactLinkAction(contactId: string, kind: 'pagina' | 'video', url: string) {
   return guarded(async () => {
     if (kind !== 'pagina' && kind !== 'video') throw new Error('Tipo de link inválido.');
     const db = await authedDb();
     const leadId = await leadOf(db, contactId);
-    const out = kind === 'pagina' ? await savePageUrl(db, leadId, url) : await saveLoomUrl(db, leadId, url, (await getSession()).user.id);
+    const out = await saveMaterialUrl(db, leadId, kind, url);
     if (!out.ok) throw new Error(out.error);
     return out.warning ? { warning: out.warning } : {};
   });

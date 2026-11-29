@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CommercialStage, Lead } from '@lps/domain';
+import { OPT_OUT_LOST_REASON, type CommercialStage, type Lead } from '@lps/domain';
 import { CommercialBoard } from '@/components/pipeline/commercial-board';
 import type { BoardEntry } from '@/lib/commercial-board';
 
@@ -72,5 +72,32 @@ describe('CommercialBoard', () => {
     fireEvent.dragStart(screen.getByTestId('card-l-em_conversa'), { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
     fireEvent.drop(column('Qualificado'), { dataTransfer: {} });
     expect(actions.moveEntryAction).toHaveBeenCalledWith('l-em_conversa', 'qualificado');
+  });
+
+  it('Novo lead tem o atalho para a ficha; as outras etapas não', () => {
+    render(<CommercialBoard {...props} />);
+    expect(within(column('Novo lead')).getByRole('link', { name: 'Ficha' }).getAttribute('href')).toBe('/painel/leads/l-novo_lead');
+    expect(within(column('Em conversa')).queryByRole('link', { name: 'Ficha' })).toBeNull();
+  });
+
+  it('quem pediu para parar não sai de Perdido: aviso no quadro, sem diálogo nem ação', () => {
+    const optedOut = { ...entry('perdido'), lost_reason: OPT_OUT_LOST_REASON };
+    render(<CommercialBoard {...props} entries={[optedOut]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Perdido (1)' }));
+    fireEvent.dragStart(screen.getByTestId('card-l-perdido'), { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+    fireEvent.drop(column('Novo lead'), { dataTransfer: {} });
+    expect(screen.getByText('Esta pessoa pediu para não receber mensagens.')).toBeTruthy();
+    expect(actions.moveEntryAction).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('diálogo de Perdido com lead que já mudou de etapa: fecha e mostra o aviso no quadro', async () => {
+    actions.moveEntryAction.mockResolvedValue({ ok: false, error: 'Este lead já mudou de etapa.' });
+    render(<CommercialBoard {...props} />);
+    fireEvent.dragStart(screen.getByTestId('card-l-em_conversa'), { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+    fireEvent.drop(column('Perdido'), { dataTransfer: {} });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Marcar como perdido/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('Este lead já mudou de etapa.')).toBeTruthy();
   });
 });
