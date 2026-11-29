@@ -57,7 +57,7 @@ O `pnpm db:migrate` aplica tudo o que está em `supabase/migrations/` e ainda n�
 
 1. Publique o código (`git push` na `main`) e confira em produção.
 2. `git mv supabase/pending/<arquivo>.sql supabase/migrations/`, mantendo o número (ele precisa ser maior que o da última migração aplicada; se outra entrou antes, renumere).
-3. Ajuste o teste que lia o arquivo em `supabase/pending/` (passa a ser aplicado junto com as outras), rode `pnpm test` e `pnpm db:migrate`, e faça o commit.
+3. Ajuste os testes que dependiam do comportamento antigo (o que lia o arquivo em `supabase/pending/`, que passa a ser aplicado junto com as outras; na 0039, também `close-deal.test.ts`, que espera o lead `vendido` e insere leads em `crm`/`sem_interesse`), rode `pnpm test` e `pnpm db:migrate`, e faça o commit.
 
 Hoje: `0039_leads_stage_cleanup.sql` (Pipeline Comercial), que leva as etapas antigas de `leads.stage` para `revisar`, restringe o check a `analisando`, `revisar`, `descartado`, `nao_contatar` e recria `close_deal` sem mexer em `leads.stage`.
 
