@@ -1,7 +1,8 @@
-import { canSetStatus, canTransition, phoneMatchCandidates, type ChatState, type Contact, type ContactStatus, type Lead } from '@lps/domain';
+import { canSetStatus, canTransition, OPT_OUT_LOST_REASON, phoneMatchCandidates, type ChatState, type Contact, type ContactStatus, type Lead } from '@lps/domain';
 import type { Db } from './client';
 import { workspaceOf } from './scope';
 import { getLead, logEvent, moveLead } from './leads';
+import { getEntry, moveEntry, syncEntryWithLead } from './pipeline-entries';
 
 export const NO_PHONE_MESSAGE = 'Lead sem celular: não dá para levar ao CRM.';
 
@@ -206,16 +207,17 @@ export async function updateContact(db: Db, id: string, patch: Partial<Contact>)
 /** Motivo de quem pediu para parar: vale sobre o bloqueio do painel e não se desfaz. */
 export const OPT_OUT_REASON = 'pediu para não receber mensagens';
 
-/**
- * Mudança de status feita pelo Gabriel. Com lead ligado, registra o evento e mantém a etapa do lead
- * coerente: perdido vira sem_interesse e não contatar entra na lista de bloqueio (a retenção respeita).
- */
 async function hasOtherActiveContact(db: Db, leadId: string, exceptId: string): Promise<boolean> {
   const { data, error } = await db.from('contacts').select('id, status').eq('lead_id', leadId);
   if (error) throw new Error(error.message);
   return ((data as Pick<Contact, 'id' | 'status'>[] | null) ?? []).some((c) => c.id !== exceptId && c.status !== 'perdido' && c.status !== 'nao_contatar');
 }
 
+/**
+ * Mudança de status feita pelo Gabriel. Com lead ligado, registra o evento e leva a Pipeline Comercial junto:
+ * perdido sem outro número ativo põe a entrada em Perdido; não contatar (a pessoa pediu para parar) entra na
+ * lista de bloqueio, leva o lead para nao_contatar e a entrada para Perdido com "Pediu para parar".
+ */
 export async function setContactStatus(db: Db, contact: Pick<Contact, 'id' | 'status' | 'lead_id' | 'phone_e164'>, to: ContactStatus, eventData: object = {}, by: string | null = null): Promise<void> {
   if (!canSetStatus(contact.status, to)) throw new Error(`Não dá para mudar de ${contact.status} para ${to}.`);
   if (to === 'nao_contatar') {
@@ -230,13 +232,36 @@ export async function setContactStatus(db: Db, contact: Pick<Contact, 'id' | 'st
   if (!contact.lead_id) return;
 
   await logEvent(db, contact.lead_id, `contato_${to}`, { contact_id: contact.id, ...eventData });
-  const stage = to === 'perdido' ? 'sem_interesse' : to === 'nao_contatar' ? 'nao_contatar' : null;
-  if (!stage) return;
-  // Um lead pode ter vários números: um perdido (ex.: sem WhatsApp) só tira o lead quando nenhum outro segue ativo.
-  // Não contatar vale para o negócio todo: parar assim que pedirem.
-  if (to === 'perdido' && (await hasOtherActiveContact(db, contact.lead_id, contact.id))) return;
-  const lead = await getLead(db, contact.lead_id);
-  if (lead && canTransition(lead.stage, stage)) await moveLead(db, lead, stage, {}, { contact_id: contact.id });
+  if (to === 'nao_contatar') {
+    // Não contatar vale para o negócio todo: parar assim que pedirem. moveLead já leva a entrada para Perdido.
+    const lead = await getLead(db, contact.lead_id);
+    if (!lead) return;
+    const entry = { by, lostReason: OPT_OUT_LOST_REASON };
+    if (canTransition(lead.stage, 'nao_contatar')) {
+      await moveLead(db, lead, 'nao_contatar', {}, { contact_id: contact.id }, entry);
+      return;
+    }
+    // Lead já bloqueado no painel: a entrada passa a dizer que a pessoa pediu para parar.
+    try {
+      await syncEntryWithLead(db, lead, 'nao_contatar', { ...entry, automatico: true });
+    } catch (err) {
+      console.error('contacts: motivo do pedido para parar na pipeline falhou', err);
+    }
+    return;
+  }
+  // Um lead pode ter vários números: um perdido (ex.: sem WhatsApp) só tira a entrada quando nenhum outro segue ativo.
+  if (to === 'perdido') {
+    try {
+      if (await hasOtherActiveContact(db, contact.lead_id, contact.id)) return;
+      const current = await getEntry(db, contact.lead_id);
+      const motivo = (eventData as { motivo?: unknown }).motivo;
+      if (current && current.stage !== 'perdido' && current.stage !== 'ganho') {
+        await moveEntry(db, contact.lead_id, 'perdido', { by, automatico: true, lostReason: typeof motivo === 'string' ? motivo : null });
+      }
+    } catch (err) {
+      console.error('contacts: perdido na pipeline falhou', err);
+    }
+  }
 }
 
 /** Todos os contatos (conversas) de cada lead, o mais recente primeiro. Um lead pode ter vários números. */

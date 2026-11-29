@@ -60,6 +60,22 @@ describe('envio de email pelo painel', () => {
     expect((await sendLeadEmail(db, ws, input({ lead: { id: lead.id, stage: 'nao_contatar' } }), deps())).error).toMatch(/não contatar/);
   });
 
+  it('email enviado leva a entrada do lead para Tentando contato; com erro, não', async () => {
+    const entryOf = async (id: string) => (await pg.query<{ stage: string }>(`select stage from pipeline_entries where lead_id = $1`, [id])).rows[0]?.stage ?? null;
+    const mkLead = async (place: string) => ((await pg.query(`insert into leads (place_id, name, stage) values ($1, 'Pet', 'crm') returning id`, [place])).rows[0] as { id: string }).id;
+    const sent = await mkLead('p-env-1');
+    await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage) values ($1, $2, 'novo_lead')`, [ws, sent]);
+    const fresh = () => ({ send: async () => ({ messageId: '900000000000000077' }), reply: async () => null });
+    expect((await sendLeadEmail(db, ws, input({ lead: { id: sent, stage: 'crm' } }), { ...deps(), mailbox: fresh })).error).toBeUndefined();
+    expect(await entryOf(sent)).toBe('tentando_contato');
+
+    const failed = await mkLead('p-env-2');
+    await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage) values ($1, $2, 'novo_lead')`, [ws, failed]);
+    const broken = () => ({ send: async () => { throw new Error('fora'); }, reply: async () => null });
+    await sendLeadEmail(db, ws, input({ lead: { id: failed, stage: 'crm' } }), { ...deps(), mailbox: broken });
+    expect(await entryOf(failed)).toBe('novo_lead');
+  });
+
   it('falha do Zoho fica no email', async () => {
     const broken = () => ({ send: async () => { throw new Error('Zoho Mail: limite de envio atingido'); }, reply: async () => null });
     const out = await sendLeadEmail(db, ws, input(), { ...deps(), mailbox: broken });

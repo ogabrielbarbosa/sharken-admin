@@ -165,12 +165,13 @@ describe('contatos', () => {
     await setContactStatus(db, c, 'perdido');
     expect((await getContact(db, c.id))?.status).toBe('perdido');
     const ev = await pg.query(`select type from events where lead_id = $1`, [lead.id]);
-    expect(ev.rows).toEqual([{ type: 'contato_perdido' }, { type: 'etapa_sem_interesse' }]);
-    expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [lead.id])).rows[0].stage).toBe('sem_interesse');
+    expect(ev.rows).toEqual([{ type: 'contato_perdido' }]);
+    // A etapa antiga do lead não muda mais: quem acompanha é a Pipeline Comercial.
+    expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [lead.id])).rows[0].stage).toBe('crm');
 
     const noLead = await mk('novo');
     await setContactStatus(db, noLead, 'contatado');
-    expect((await pg.query(`select count(*)::int as n from events`)).rows[0]).toEqual({ n: 2 });
+    expect((await pg.query(`select count(*)::int as n from events`)).rows[0]).toEqual({ n: 1 });
     await expect(setContactStatus(db, { ...noLead, status: 'contatado' }, 'contatado')).rejects.toThrow();
 
     const withFollowUp = await mk('follow_up', { follow_up_at: ago(1000) } as Partial<Contact>);
@@ -187,6 +188,64 @@ describe('contatos', () => {
     // Repetir não quebra (on conflict do nothing).
     await pg.query(`update contacts set status = 'novo' where id = $1`, [c.id]);
     await expect(setContactStatus(db, { ...c, status: 'novo' }, 'nao_contatar')).resolves.toBeUndefined();
+  });
+});
+
+describe('setContactStatus na Pipeline Comercial', () => {
+  let k = 0;
+  const mkLead = async (stage = 'crm') => (await pg.query<{ id: string }>(`insert into leads (place_id, name, stage) values ($1, 'L', $2) returning id`, [`p-scs-${++k}`, stage])).rows[0].id;
+  const mkEntry = (leadId: string, stage: string, lostReason: string | null = null) =>
+    pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage, lost_reason) select workspace_id, id, $2, $3 from leads where id = $1`, [leadId, stage, lostReason]);
+  const entryOf = async (leadId: string) => (await pg.query<{ stage: string; lost_reason: string | null }>(`select stage, lost_reason from pipeline_entries where lead_id = $1`, [leadId])).rows[0] ?? null;
+  const moves = async (leadId: string) => (await pg.query<{ data: Record<string, unknown> }>(`select data from events where lead_id = $1 and type = 'pipeline_etapa' order by created_at`, [leadId])).rows.map((r) => r.data);
+  const by = '00000000-0000-4000-8000-0000000000aa';
+
+  it('perdido sem outro contato ativo leva a entrada para Perdido, com o motivo; com outro ativo, não', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'tentando_contato');
+    const a = await mk('contatado', { lead_id: leadId });
+    const b = await mk('contatado', { lead_id: leadId });
+    await setContactStatus(db, a, 'perdido', { motivo: 'Número sem WhatsApp' }, by);
+    expect((await entryOf(leadId))?.stage).toBe('tentando_contato');
+    await setContactStatus(db, b, 'perdido', {}, by);
+    expect(await entryOf(leadId)).toEqual({ stage: 'perdido', lost_reason: null });
+    expect(await moves(leadId)).toEqual([{ pipeline: 'comercial', from: 'tentando_contato', to: 'perdido', by, automatico: true }]);
+    expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [leadId])).rows[0].stage).toBe('crm');
+  });
+
+  it('o motivo do número perdido vai para a entrada', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'tentando_contato');
+    const a = await mk('contatado', { lead_id: leadId });
+    await setContactStatus(db, a, 'perdido', { motivo: 'Número sem WhatsApp' }, by);
+    expect(await entryOf(leadId)).toEqual({ stage: 'perdido', lost_reason: 'Número sem WhatsApp' });
+  });
+
+  it('pediu para parar: entrada em Perdido com "Pediu para parar", um evento só', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'em_conversa');
+    const c = await mk('em_conversa', { lead_id: leadId });
+    await setContactStatus(db, c, 'nao_contatar', {}, by);
+    expect(await entryOf(leadId)).toEqual({ stage: 'perdido', lost_reason: 'Pediu para parar' });
+    expect(await moves(leadId)).toEqual([{ pipeline: 'comercial', from: 'em_conversa', to: 'perdido', by, automatico: true }]);
+    expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [leadId])).rows[0].stage).toBe('nao_contatar');
+  });
+
+  it('lead já bloqueado no painel que pede para parar troca o motivo, sem novo evento', async () => {
+    const leadId = await mkLead('nao_contatar');
+    await mkEntry(leadId, 'perdido', 'Não contatar');
+    const c = await mk('em_conversa', { lead_id: leadId });
+    await setContactStatus(db, c, 'nao_contatar', {}, by);
+    expect(await entryOf(leadId)).toEqual({ stage: 'perdido', lost_reason: 'Pediu para parar' });
+    expect(await moves(leadId)).toEqual([]);
+  });
+
+  it('Ganho fica Ganho quando o contato pede para parar', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'ganho');
+    const c = await mk('fechado', { lead_id: leadId });
+    await setContactStatus(db, c, 'nao_contatar', {}, by);
+    expect((await entryOf(leadId))?.stage).toBe('ganho');
   });
 });
 

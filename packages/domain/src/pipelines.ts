@@ -34,8 +34,10 @@ export type PipelineEntry = {
 export type AutoTrigger = 'primeiro_envio' | 'resposta' | 'material_enviado' | 'fechou' | 'parou';
 
 export const DISCARD_REASON = 'Descartado';
-// Motivo da perda quando o lead vai para Não contatar (bloqueio no painel ou pedido para parar).
+// Motivo da perda quando o lead é bloqueado no painel (Não contatar).
 export const BLOCK_REASON = 'Não contatar';
+// Motivo da perda quando a própria pessoa pediu para parar: a restauração pelo painel nunca traz de volta.
+export const OPT_OUT_LOST_REASON = 'Pediu para parar';
 
 // Nova etapa depois de um gatilho automático, ou null se não muda.
 export function stageAfter(current: CommercialStage, trigger: AutoTrigger): CommercialStage | null {

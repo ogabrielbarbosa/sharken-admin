@@ -104,6 +104,28 @@ describe('sincronização do email', () => {
     expect(await emails()).toHaveLength(5);
   });
 
+  it('email recebido de lead leva a entrada para Em conversa; enviado pelo Zoho não mexe', async () => {
+    const mkLead = async (place: string, email: string) => ((await pg.query(`insert into leads (place_id, name, stage, email) values ($1, 'Pet', 'crm', $2) returning id`, [place, email])).rows[0] as { id: string }).id;
+    const replied = await mkLead('p-sync-1', 'dono@pet.com');
+    const onlySent = await mkLead('p-sync-2', 'outro@pet.com');
+    for (const id of [replied, onlySent]) await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage) values ($1, $2, 'tentando_contato')`, [ws, id]);
+    const mailbox = fakeMailbox(
+      {
+        [SENT]: [{ messageId: 's9', fromAddress: 'eu@sharken.com.br', toAddress: 'outro@pet.com', subject: 'Oi', receivedTime: String(t0 + 200_000) }],
+        [INBOX]: [{ messageId: 'i9', fromAddress: 'dono@pet.com', subject: 'Re: Oi', receivedTime: String(t0 + 210_000) }],
+      },
+      { i9: '<p>Pode parar de mandar.</p>' },
+    );
+    await syncMailbox(await connection(), admin, mailbox);
+    const entryOf = async (id: string) => (await pg.query<{ stage: string }>(`select stage from pipeline_entries where lead_id = $1`, [id])).rows[0]!.stage;
+    // Pedido para parar só avisa (stop_hint): quem decide é o Gabriel.
+    expect(await entryOf(replied)).toBe('em_conversa');
+    expect(await entryOf(onlySent)).toBe('tentando_contato');
+    await pg.query(`update workspace_email set sync_cursor = $1`, [JSON.stringify({ [INBOX]: t0, [SENT]: t0 })]);
+    await syncMailbox(await connection(), admin, mailbox);
+    expect((await pg.query(`select 1 from events where lead_id = $1 and type = 'pipeline_etapa'`, [replied])).rows).toHaveLength(1);
+  });
+
   it('grava o erro na conexão quando a caixa falha', async () => {
     const broken: MailboxReader = { address: 'eu@sharken.com.br', list: async () => { throw new Error('Zoho Mail: INVALID_OAUTHTOKEN'); }, content: async () => '' };
     await expect(syncMailbox(await connection(), admin, broken)).rejects.toThrow('INVALID_OAUTHTOKEN');

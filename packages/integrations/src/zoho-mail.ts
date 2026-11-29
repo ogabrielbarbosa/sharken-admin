@@ -1,6 +1,6 @@
 import { getEnv } from '@lps/config';
 import {
-  createAdminClient, getWorkspaceEmail, insertEmail, insertEmailLinks, insertSyncedEmail, isEmailBlocked, lastSentTo, leadOfThread, leadsByEmails, listWorkspaceEmails,
+  advanceEntry, createAdminClient, getWorkspaceEmail, insertEmail, insertEmailLinks, insertSyncedEmail, isEmailBlocked, lastSentTo, leadOfThread, leadsByEmails, listWorkspaceEmails,
   logEvent, scopeDb, unmatchedPanelEmail, updateEmail, updateWorkspaceEmail, type Db, type EmailRow, type WorkspaceEmail,
 } from '@lps/db';
 import {
@@ -199,12 +199,18 @@ export async function sendLeadEmail(db: Db, workspaceId: string, input: SendLead
       ...(sent?.messageId ? { external_id: String(sent.messageId) } : {}),
       ...(sent?.threadId ? { thread_id: String(sent.threadId) } : {}),
     });
-    return { id: row.id };
   } catch (err) {
     const message = (err as Error).message;
     await updateEmail(db, row.id, { status: 'erro', error: message });
     return { error: message, id: row.id };
   }
+  // O email já saiu: Novo lead vai para Tentando contato, e uma falha aqui não vira erro para quem enviou.
+  try {
+    await advanceEntry(db, input.lead.id, 'primeiro_envio', input.by);
+  } catch (err) {
+    console.error('zoho-mail: envio na pipeline falhou', err);
+  }
+  return { id: row.id };
 }
 
 // Sincronização: lê Entrada e Enviados e guarda só o que é de lead. Roda no worker.
@@ -262,11 +268,19 @@ async function storeMessage(db: Db, mailbox: MailboxReader, folderId: string, m:
   const html = await mailbox.content(folderId, external);
   const text = htmlToText(html);
   const fresh = stripQuoted(text);
-  await insertSyncedEmail(db, {
+  const stored = await insertSyncedEmail(db, {
     lead_id: leadId, direction, sent_from: direction === 'saida' ? 'zoho' : null, status: direction === 'entrada' ? 'recebido' : 'enviado',
     from_address: from, to_addresses: to, cc_addresses: cc, subject: m.subject ?? null, summary: (fresh || text).slice(0, 300), body_html: html,
     external_id: external, folder_id: folderId, thread_id: thread, stop_hint: direction === 'entrada' && looksLikeStopRequest(fresh), at: at.toISOString(),
   });
+  // Resposta nova do lead: a Comercial vai para Em conversa. Pedido para parar só avisa (stop_hint); quem marca é o Gabriel.
+  if (stored && direction === 'entrada') {
+    try {
+      await advanceEntry(db, leadId, 'resposta');
+    } catch (err) {
+      console.error('zoho-mail: resposta na pipeline falhou', err);
+    }
+  }
 }
 
 /** Sincroniza uma caixa. Erro fica gravado na conexão (aparece em Configurações › Email) e não para as outras. */

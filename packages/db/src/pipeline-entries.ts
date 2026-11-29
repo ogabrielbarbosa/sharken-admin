@@ -1,4 +1,4 @@
-import { BLOCK_REASON, DISCARD_REASON, stageAfter, type AutoTrigger, type CommercialStage, type ContactStatus, type Lead, type LeadStage, type PipelineEntry, type PipelineKey } from '@lps/domain';
+import { BLOCK_REASON, DISCARD_REASON, OPT_OUT_LOST_REASON, stageAfter, type AutoTrigger, type CommercialStage, type ContactStatus, type Lead, type LeadStage, type PipelineEntry, type PipelineKey } from '@lps/domain';
 import type { Db } from './client';
 import { fetchAll } from './fetch-all';
 import { enqueueJob, INSTAGRAM_MEDIA_JOB } from './jobs';
@@ -93,11 +93,21 @@ export async function advanceEntry(db: Db, leadId: string, trigger: AutoTrigger,
   }
   const to = stageAfter(entry.stage, trigger);
   if (!to) return null;
+  // Resposta de um perdido só reabre quem não pediu para parar nem foi descartado ou bloqueado.
+  if (entry.stage === 'perdido' && trigger === 'resposta' && !(await canReopen(db, entry))) return null;
   return moveEntry(db, leadId, to, { by, automatico: true });
 }
 
+async function canReopen(db: Db, entry: PipelineEntry): Promise<boolean> {
+  if (entry.lost_reason === OPT_OUT_LOST_REASON) return false;
+  const { data, error } = await db.from('leads').select('stage').eq('id', entry.lead_id).maybeSingle();
+  if (error) throw new Error(error.message);
+  const stage = (data as Pick<Lead, 'stage'> | null)?.stage;
+  return !!stage && stage !== 'descartado' && stage !== 'nao_contatar';
+}
+
 /** Acompanha na Comercial a mudança de etapa do lead (chamado por moveLead). */
-export async function syncEntryWithLead(db: Db, lead: Pick<Lead, 'id' | 'stage'> & Partial<Pick<Lead, 'responsible_id'>>, to: LeadStage, opts: { by: string | null; automatico: boolean }) {
+export async function syncEntryWithLead(db: Db, lead: Pick<Lead, 'id' | 'stage'> & Partial<Pick<Lead, 'responsible_id'>>, to: LeadStage, opts: { by: string | null; automatico: boolean; lostReason?: string }) {
   if (to === 'descartado') {
     const entry = await getEntry(db, lead.id);
     if (entry && entry.stage !== 'perdido') await moveEntry(db, lead.id, 'perdido', { ...opts, lostReason: DISCARD_REASON });
@@ -105,8 +115,15 @@ export async function syncEntryWithLead(db: Db, lead: Pick<Lead, 'id' | 'stage'>
   }
   if (to === 'nao_contatar') {
     const entry = await getEntry(db, lead.id);
-    const next = entry && stageAfter(entry.stage, 'parou');
-    if (next) await moveEntry(db, lead.id, next, { ...opts, lostReason: BLOCK_REASON });
+    if (!entry) return;
+    const reason = opts.lostReason ?? BLOCK_REASON;
+    const next = stageAfter(entry.stage, 'parou');
+    if (next) await moveEntry(db, lead.id, next, { by: opts.by, automatico: opts.automatico, lostReason: reason });
+    // Já perdido (ex.: bloqueado no painel) e agora a pessoa pediu para parar: só troca o motivo, sem outro evento.
+    else if (entry.stage === 'perdido' && reason === OPT_OUT_LOST_REASON && entry.lost_reason !== reason) {
+      const res = await db.from('pipeline_entries').update({ lost_reason: reason }).eq('id', entry.id).eq('stage', 'perdido');
+      if (res.error) throw new Error(res.error.message);
+    }
     return;
   }
   // Só entra pela Revisão ou ao restaurar (descartado ou não contatar de volta ao quadro); as outras etapas antigas não mexem na Comercial.
@@ -115,7 +132,7 @@ export async function syncEntryWithLead(db: Db, lead: Pick<Lead, 'id' | 'stage'>
   const entry = await ensureEntry(db, { id: lead.id, responsible_id: lead.responsible_id ?? null }, { by: opts.by });
   // A restauração traz de volta a entrada perdida pelo descarte ou pelo bloqueio; perdido por outro motivo fica.
   if (restoring && entry.stage === 'perdido' && (entry.lost_reason === DISCARD_REASON || entry.lost_reason === BLOCK_REASON)) {
-    await moveEntry(db, lead.id, 'novo_lead', opts);
+    await moveEntry(db, lead.id, 'novo_lead', { by: opts.by, automatico: opts.automatico });
   }
 }
 

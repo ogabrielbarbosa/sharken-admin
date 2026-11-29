@@ -102,13 +102,14 @@ export async function logEvent(db: Db, leadId: string, type: string, data: objec
 /**
  * Única forma de mudar a etapa: valida a transição, registra o evento e leva a entrada da Comercial junto
  * (entra em Novo lead; descartado ou não contatar vira Perdido; restaurar um descartado volta a Novo lead).
- * `entry.by`/`entry.automatico` vão para o evento da Comercial (padrão: automático, sem autor).
+ * `entry.by`/`entry.automatico` vão para o evento da Comercial (padrão: automático, sem autor); `entry.lostReason`
+ * troca o motivo da perda em Não contatar (padrão: BLOCK_REASON; quem pediu para parar usa OPT_OUT_LOST_REASON).
  */
-export async function moveLead(db: Db, lead: Pick<Lead, 'id' | 'stage'> & Partial<Pick<Lead, 'responsible_id'>>, to: LeadStage, patch: Partial<Lead> = {}, eventData: object = {}, entry: { by?: string | null; automatico?: boolean } = {}) {
+export async function moveLead(db: Db, lead: Pick<Lead, 'id' | 'stage'> & Partial<Pick<Lead, 'responsible_id'>>, to: LeadStage, patch: Partial<Lead> = {}, eventData: object = {}, entry: { by?: string | null; automatico?: boolean; lostReason?: string } = {}) {
   assertTransition(lead.stage, to);
   await updateLead(db, lead.id, { ...patch, stage: to });
   await logEvent(db, lead.id, `etapa_${to}`, eventData);
-  await syncEntryWithLead(db, lead, to, { by: entry.by ?? null, automatico: entry.automatico ?? true });
+  await syncEntryWithLead(db, lead, to, { by: entry.by ?? null, automatico: entry.automatico ?? true, lostReason: entry.lostReason });
 }
 
 /** Leads do workspace que podem ser o mesmo negócio de algum dos que chegaram (mesma chave forte). */

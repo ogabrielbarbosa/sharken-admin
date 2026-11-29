@@ -130,6 +130,24 @@ describe('close_deal', () => {
     expect(await count('clients')).toBe(before);
   });
 
+  it('leva a entrada da Pipeline Comercial para Ganho, com quem fechou', async () => {
+    const by = '00000000-0000-4000-8000-0000000000cc';
+    const { contactId, leadId } = await seed();
+    await q(`insert into pipeline_entries (workspace_id, lead_id, stage) select workspace_id, id, 'negociacao' from leads where id = $1`, [leadId]);
+    await closeDeal(db, input(contactId), by);
+    expect((await q(`select stage from pipeline_entries where lead_id = $1`, [leadId])).rows[0].stage).toBe('ganho');
+    const { rows } = await q(`select data from events where lead_id = $1 and type = 'pipeline_etapa'`, [leadId]);
+    expect(rows.map((r) => r.data)).toEqual([{ pipeline: 'comercial', from: 'negociacao', to: 'ganho', by, automatico: true }]);
+  });
+
+  it('sem entrada, cria e leva para Ganho; contato sem lead não quebra', async () => {
+    const { contactId, leadId } = await seed();
+    await closeDeal(db, input(contactId));
+    expect((await q(`select stage from pipeline_entries where lead_id = $1`, [leadId])).rows[0].stage).toBe('ganho');
+    const alone = await seed({ withLead: false });
+    await expect(closeDeal(db, input(alone.contactId))).resolves.toBeTruthy();
+  });
+
   it('não mexe no lead que não está no CRM', async () => {
     const { contactId, leadId } = await seed({ stage: 'sem_interesse' });
     await closeDeal(db, input(contactId));

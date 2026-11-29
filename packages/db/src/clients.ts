@@ -3,6 +3,7 @@ import type { Db } from './client';
 import { workspaceOf } from './scope';
 import { logEvent } from './leads';
 import { createContact, findContactByPhone, getContact } from './contacts';
+import { advanceEntry } from './pipeline-entries';
 
 export type ClientRecord = { id: string; created_at: string; lead_id: string | null; contact_id: string | null; legal_name: string; document: string; contact_name: string | null; email: string | null; phone: string | null; address: string | null; location: string | null; asaas_customer_id: string | null };
 export type ServiceRecord = { id: string; client_id: string; name: string; kind: 'unico' | 'recorrente'; amount_cents: number; start_date: string; notes: string | null; status: 'ativo' | 'concluido' | 'cancelado'; asaas_subscription_id: string | null; abacate_checkout_id: string | null; abacate_subscription_id: string | null; payment_method: ChargeMethod | null; first_due_date: string | null; cycle: string | null };
@@ -111,7 +112,15 @@ export async function updateCharge(db: Db, id: string, patch: Partial<ChargeReco
 
 /** Fechar negócio numa transação só (função close_deal). Devolve o id do contrato criado. */
 export async function closeDeal(db: Db, input: CloseDealInput, by: string | null = null) {
-  return unwrap<string>(await db.rpc('close_deal', { input: { ...input, workspace_id: workspaceOf(db), changed_by: by } }));
+  const contractId = unwrap<string>(await db.rpc('close_deal', { input: { ...input, workspace_id: workspaceOf(db), changed_by: by } }));
+  // O negócio já fechou: a Comercial vai para Ganho, e uma falha aqui não desfaz nem vira erro para quem fechou.
+  try {
+    const contact = await getContact(db, input.contact_id);
+    if (contact?.lead_id) await advanceEntry(db, contact.lead_id, 'fechou', by);
+  } catch (err) {
+    console.error('clients: fechamento na pipeline falhou', err);
+  }
+  return contractId;
 }
 
 export const OPTED_OUT_MESSAGE = 'Este contato pediu para não receber mensagens.';

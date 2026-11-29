@@ -3,7 +3,8 @@ import type { Db } from './client';
 import { requireWorkspace } from './scope';
 import { createContact, findContactByLid, findContactByPhone, setContactStatus, updateContact } from './contacts';
 import { enqueueJob } from './jobs';
-import { getLead, logEvent, moveLead, updateLead } from './leads';
+import { getLead, logEvent, updateLead } from './leads';
+import { advanceEntry } from './pipeline-entries';
 import { applyEdit, applyPollVote, applyReaction, applyRevoke, applyStatus, findByExternalId, findPendingEcho, insertMessage, messagePreview } from './messages';
 
 export const MEDIA_BUCKET = 'whatsapp-media';
@@ -93,24 +94,28 @@ async function applyInboundStatus(db: Db, contact: Contact, now: Date): Promise<
   const respondedAt = contact.responded_at ?? now.toISOString();
   if (to === contact.status) {
     if (!contact.responded_at) await updateContact(db, contact.id, { responded_at: respondedAt });
-    return;
-  }
-  const patch: Partial<Contact> = { responded_at: respondedAt, follow_up_at: null };
-  if (contact.status === 'perdido') {
-    // perdido -> em_conversa só existe por mensagem recebida; setContactStatus não permite.
-    await updateContact(db, contact.id, { ...patch, status: to, status_at: now.toISOString() });
-    if (contact.lead_id) {
-      await logEvent(db, contact.lead_id, `contato_${to}`, { contact_id: contact.id, por: 'mensagem_recebida' });
-      const lead = await getLead(db, contact.lead_id);
-      if (lead?.stage === 'sem_interesse') await moveLead(db, lead, 'crm', {}, { contact_id: contact.id, por: 'mensagem_recebida' });
-    }
   } else {
-    await updateContact(db, contact.id, patch);
-    await setContactStatus(db, contact, to, { por: 'mensagem_recebida' });
+    const patch: Partial<Contact> = { responded_at: respondedAt, follow_up_at: null };
+    if (contact.status === 'perdido') {
+      // perdido -> em_conversa só existe por mensagem recebida; setContactStatus não permite.
+      await updateContact(db, contact.id, { ...patch, status: to, status_at: now.toISOString() });
+      if (contact.lead_id) await logEvent(db, contact.lead_id, `contato_${to}`, { contact_id: contact.id, por: 'mensagem_recebida' });
+    } else {
+      await updateContact(db, contact.id, patch);
+      await setContactStatus(db, contact, to, { por: 'mensagem_recebida' });
+    }
+    if (contact.lead_id) {
+      const lead = await getLead(db, contact.lead_id);
+      if (lead && !lead.responded_at) await updateLead(db, lead.id, { responded_at: respondedAt });
+    }
   }
-  if (contact.lead_id) {
-    const lead = await getLead(db, contact.lead_id);
-    if (lead && !lead.responded_at) await updateLead(db, lead.id, { responded_at: respondedAt });
+  // Resposta move a Comercial (Novo lead, Tentando contato ou Perdido vão para Em conversa). Quem pediu para parar fica.
+  if (contact.lead_id && contact.status !== 'nao_contatar') {
+    try {
+      await advanceEntry(db, contact.lead_id, 'resposta');
+    } catch (err) {
+      console.error('whatsapp-ingest: resposta na pipeline falhou', err);
+    }
   }
 }
 

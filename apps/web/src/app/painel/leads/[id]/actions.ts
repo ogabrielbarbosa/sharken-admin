@@ -1,7 +1,7 @@
 'use server';
 
-import { addToDoNotContact, getEmail, getLead, insertCall, moveLead, OPT_OUT_REASON, logEvent, setNextAction } from '@lps/db';
-import { isCallOutcome, nextActionInDays, parseDuration, parseLocalDateTime, unfilledFields, type Lead } from '@lps/domain';
+import { addToDoNotContact, getEmail, getLead, insertCall, moveLead, OPT_OUT_REASON, logEvent, setNextAction, syncEntryWithLead } from '@lps/db';
+import { isCallOutcome, nextActionInDays, OPT_OUT_LOST_REASON, parseDuration, parseLocalDateTime, unfilledFields, type Lead } from '@lps/domain';
 import { sendLeadEmail } from '@lps/integrations';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
@@ -23,7 +23,17 @@ function nextActionFrom(form: FormData): Date | null | 'invalida' {
 async function optOut(db: Awaited<ReturnType<typeof authedDb>>, lead: Lead, event: string, by: string, email?: string | null) {
   await addToDoNotContact(db, { phone_e164: lead.phone_e164, place_id: lead.place_id, instagram_url: lead.instagram_url, email: email ?? lead.email, reason: OPT_OUT_REASON });
   await logEvent(db, lead.id, event, { por: by });
-  if (lead.stage !== 'nao_contatar') await moveLead(db, lead, 'nao_contatar', { exit_reason: 'Pediu para parar', next_action_at: null, next_action_note: null });
+  const entry = { by, lostReason: OPT_OUT_LOST_REASON };
+  if (lead.stage !== 'nao_contatar') {
+    await moveLead(db, lead, 'nao_contatar', { exit_reason: 'Pediu para parar', next_action_at: null, next_action_note: null }, {}, entry);
+    return;
+  }
+  // Já bloqueado no painel: a entrada da Comercial passa a dizer que a pessoa pediu para parar.
+  try {
+    await syncEntryWithLead(db, lead, 'nao_contatar', { ...entry, automatico: true });
+  } catch (err) {
+    console.error('lead: motivo do pedido para parar na pipeline falhou', err);
+  }
 }
 
 export async function sendEmailAction(form: FormData): Promise<{ error?: string }> {

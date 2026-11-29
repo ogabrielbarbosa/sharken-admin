@@ -17,6 +17,7 @@ import {
 import type { Db } from './client';
 import { getContact } from './contacts';
 import { logEvent } from './leads';
+import { advanceEntry } from './pipeline-entries';
 import { findByExternalId, insertMessage, messagePreview } from './messages';
 import { workspaceOf } from './scope';
 
@@ -224,6 +225,12 @@ async function applySendEffects(db: Db, contact: Contact, messageId: string, kin
   if (kind === 'primeiro') {
     const lead = await db.from('leads').update({ contacted_at: now.toISOString() }).eq('id', contact.lead_id).is('contacted_at', null);
     if (lead.error) throw new Error(lead.error.message);
+    // Primeira mensagem: Novo lead vai para Tentando contato (nas outras etapas não muda).
+    try {
+      await advanceEntry(db, contact.lead_id, 'primeiro_envio', by);
+    } catch (err) {
+      console.error('send-message: primeiro envio na pipeline falhou', err);
+    }
   }
 }
 

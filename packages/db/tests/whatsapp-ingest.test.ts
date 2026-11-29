@@ -145,13 +145,13 @@ describe('ingestEvent', () => {
     expect(await listMessages(db, c.id)).toHaveLength(2);
   });
 
-  it('perdido que responde reabre o lead sem_interesse para crm', async () => {
+  it('perdido que responde volta a em_conversa e não mexe na etapa antiga do lead', async () => {
     const batch = await pg.query<{ id: string }>(`insert into batches (location, location_key, business_type, quantity, criteria) values ('Rio', 'rio', 'padaria', 5, '{}') returning id`);
     const lead = (await pg.query<{ id: string }>(`insert into leads (place_id, name, stage, batch_id) values ($1, 'L', 'sem_interesse', $2) returning id`, [`p-${++n}`, batch.rows[0]!.id])).rows[0]!;
     const c = await mk('perdido', { lead_id: lead.id });
     await ingestEvent(db, msg({ phoneE164: c.phone_e164 }), now);
     expect((await getContact(db, c.id))!.status).toBe('em_conversa');
-    expect(((await pg.query('select stage from leads where id = $1', [lead.id])).rows[0] as { stage: string }).stage).toBe('crm');
+    expect(((await pg.query('select stage from leads where id = $1', [lead.id])).rows[0] as { stage: string }).stage).toBe('sem_interesse');
   });
 
   it('conexão grava e atualiza whatsapp_connection', async () => {
@@ -376,5 +376,95 @@ describe('prévia da lista acompanha edição e exclusão da última mensagem', 
     expect((await findContactByPhone(db, p))!.last_message_preview).toBe('certa');
     await ingestEvent(db, { kind: 'revoke', targetExternalId: 'PV-2', at: now });
     expect((await findContactByPhone(db, p))!.last_message_preview).toBe('🚫 Mensagem apagada');
+  });
+});
+
+describe('Pipeline Comercial na resposta', () => {
+  const mkLead = async (stage = 'crm') => (await pg.query<{ id: string }>(`insert into leads (place_id, name, stage) values ($1, 'L', $2) returning id`, [`p-pc-${++n}`, stage])).rows[0]!.id;
+  const mkEntry = (leadId: string, stage: string, lostReason: string | null = null) =>
+    pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage, lost_reason) select workspace_id, id, $2, $3 from leads where id = $1`, [leadId, stage, lostReason]);
+  const entryOf = async (leadId: string) => (await pg.query<{ stage: string; lost_reason: string | null }>(`select stage, lost_reason from pipeline_entries where lead_id = $1`, [leadId])).rows[0] ?? null;
+  const moves = async (leadId: string) => (await pg.query(`select 1 from events where lead_id = $1 and type = 'pipeline_etapa'`, [leadId])).rows.length;
+
+  it('resposta leva Tentando contato para Em conversa', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'tentando_contato');
+    const c = await mk('contatado', { lead_id: leadId });
+    await ingestEvent(db, msg({ phoneE164: c.phone_e164 }), now);
+    expect((await entryOf(leadId))?.stage).toBe('em_conversa');
+  });
+
+  it('resposta de quem já está em conversa no contato também leva a entrada; sem entrada, cria', async () => {
+    const a = await mkLead();
+    await mkEntry(a, 'novo_lead');
+    const ca = await mk('em_conversa', { lead_id: a });
+    await ingestEvent(db, msg({ phoneE164: ca.phone_e164 }), now);
+    expect((await entryOf(a))?.stage).toBe('em_conversa');
+    const b = await mkLead();
+    const cb = await mk('contatado', { lead_id: b });
+    await ingestEvent(db, msg({ phoneE164: cb.phone_e164 }), now);
+    expect((await entryOf(b))?.stage).toBe('em_conversa');
+  });
+
+  it('resposta com a entrada em Material enviado continua lá', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'material_enviado');
+    const c = await mk('em_conversa', { lead_id: leadId });
+    await ingestEvent(db, msg({ phoneE164: c.phone_e164 }), now);
+    expect((await entryOf(leadId))?.stage).toBe('material_enviado');
+    expect(await moves(leadId)).toBe(0);
+  });
+
+  it('lead com A perdido e B: B responde e a entrada vai para Em conversa', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'tentando_contato');
+    await mk('perdido', { lead_id: leadId });
+    const b = await mk('contatado', { lead_id: leadId });
+    await ingestEvent(db, msg({ phoneE164: b.phone_e164 }), now);
+    expect((await entryOf(leadId))?.stage).toBe('em_conversa');
+  });
+
+  it('perdido por outro motivo que responde volta para Em conversa', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'perdido', 'Sem verba');
+    const c = await mk('perdido', { lead_id: leadId });
+    await ingestEvent(db, msg({ phoneE164: c.phone_e164 }), now);
+    expect(await entryOf(leadId)).toEqual({ stage: 'em_conversa', lost_reason: null });
+    expect(await moves(leadId)).toBe(1);
+  });
+
+  it('contato Não contatar que escreve: a entrada segue Perdido', async () => {
+    const leadId = await mkLead('nao_contatar');
+    await mkEntry(leadId, 'perdido', 'Pediu para parar');
+    const c = await mk('nao_contatar', { lead_id: leadId });
+    await ingestEvent(db, msg({ phoneE164: c.phone_e164 }), now);
+    expect((await entryOf(leadId))?.stage).toBe('perdido');
+    expect(await moves(leadId)).toBe(0);
+  });
+
+  it('quem pediu para parar ou está bloqueado não volta, mesmo por outro número perdido', async () => {
+    const stopped = await mkLead();
+    await mkEntry(stopped, 'perdido', 'Pediu para parar');
+    const a = await mk('perdido', { lead_id: stopped });
+    await ingestEvent(db, msg({ phoneE164: a.phone_e164 }), now);
+    expect((await entryOf(stopped))?.stage).toBe('perdido');
+    const blocked = await mkLead('nao_contatar');
+    await mkEntry(blocked, 'perdido', 'Não contatar');
+    const b = await mk('perdido', { lead_id: blocked });
+    await ingestEvent(db, msg({ phoneE164: b.phone_e164 }), now);
+    expect((await entryOf(blocked))?.stage).toBe('perdido');
+    const discarded = await mkLead('descartado');
+    await mkEntry(discarded, 'perdido', 'Descartado');
+    const d = await mk('perdido', { lead_id: discarded });
+    await ingestEvent(db, msg({ phoneE164: d.phone_e164 }), now);
+    expect((await entryOf(discarded))?.stage).toBe('perdido');
+  });
+
+  it('mensagem enviada pelo celular não conta como resposta', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'tentando_contato');
+    const c = await mk('contatado', { lead_id: leadId });
+    await ingestEvent(db, msg({ phoneE164: c.phone_e164, fromMe: true, text: 'mais uma' }), now);
+    expect((await entryOf(leadId))?.stage).toBe('tentando_contato');
   });
 });

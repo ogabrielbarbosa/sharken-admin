@@ -330,3 +330,35 @@ describe('reply', () => {
     expect(again.quoted_external_id).toBe('IN-R1');
   });
 });
+
+describe('Pipeline Comercial no envio', () => {
+  const entryOf = async (leadId: string) => (await pg.query<{ stage: string }>(`select stage from pipeline_entries where lead_id = $1`, [leadId])).rows[0]?.stage ?? null;
+  const mkLead = async () => (await pg.query<{ id: string }>(`insert into leads (place_id, name, stage) values ($1, 'Padaria', 'crm') returning id`, [`p-pc-${++n}`])).rows[0]!.id;
+
+  it('primeira mensagem leva a entrada para Tentando contato; o follow-up não muda', async () => {
+    const leadId = await mkLead();
+    const c = await mk('novo', { lead_id: leadId });
+    await send(c.id);
+    expect(await entryOf(leadId)).toBe('tentando_contato');
+    await send(c.id);
+    expect(await entryOf(leadId)).toBe('tentando_contato');
+    const moves = (await pg.query<{ data: { to: string } }>(`select data from events where lead_id = $1 and type = 'pipeline_etapa' order by created_at`, [leadId])).rows;
+    expect(moves.map((e) => e.data.to)).toEqual(['novo_lead', 'tentando_contato']);
+  });
+
+  it('primeira mensagem não volta quem já está em conversa', async () => {
+    const leadId = await mkLead();
+    await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage) select workspace_id, id, 'em_conversa' from leads where id = $1`, [leadId]);
+    const c = await mk('novo', { lead_id: leadId });
+    await send(c.id);
+    expect(await entryOf(leadId)).toBe('em_conversa');
+  });
+
+  it('falha na pipeline não vira erro para quem enviou', async () => {
+    const leadId = await mkLead();
+    const c = await mk('novo', { lead_id: leadId });
+    const broken = new Proxy(db, { get: (t, k, r) => (k === 'from' ? (table: string) => { if (table === 'pipeline_entries') throw new Error('pipeline fora'); return t.from(table); } : Reflect.get(t, k, r)) }) as typeof db;
+    await expect(sendMessage(broken, ok(), { contactId: c.id, text: 'Oi!', clientMessageId: `c-${++n}` }, now)).resolves.toMatchObject({ status: 'enviada' });
+    expect((await getContact(db, c.id))!.status).toBe('contatado');
+  });
+});

@@ -159,10 +159,12 @@ describe('vários contatos por lead', () => {
     await pg.query(`update leads set stage = 'crm' where id = $1`, [lead.id]);
     const a = await createContactFromLead(fakeDb(pg), { ...lead, stage: 'crm' });
     const b = await addContactToLead(fakeDb(pg), lead.id, { name: 'Recepção', phone_e164: '5511900006666' });
-    const stage = async () => (await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [lead.id])).rows[0].stage;
+    await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage) select workspace_id, id, 'tentando_contato' from leads where id = $1`, [lead.id]);
+    const entry = async () => (await pg.query<{ stage: string }>(`select stage from pipeline_entries where lead_id = $1`, [lead.id])).rows[0].stage;
     await setContactStatus(fakeDb(pg), a, 'perdido');
-    expect(await stage()).toBe('crm');
+    expect(await entry()).toBe('tentando_contato');
     await setContactStatus(fakeDb(pg), b, 'perdido');
-    expect(await stage()).toBe('sem_interesse');
+    expect(await entry()).toBe('perdido');
+    expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [lead.id])).rows[0].stage).toBe('crm');
   });
 });
