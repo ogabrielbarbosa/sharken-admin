@@ -137,7 +137,7 @@ describe('close_deal', () => {
     await closeDeal(db, input(contactId), by);
     expect((await q(`select stage from pipeline_entries where lead_id = $1`, [leadId])).rows[0].stage).toBe('ganho');
     const { rows } = await q(`select data from events where lead_id = $1 and type = 'pipeline_etapa'`, [leadId]);
-    expect(rows.map((r) => r.data)).toEqual([{ pipeline: 'comercial', from: 'negociacao', to: 'ganho', by, automatico: true }]);
+    expect(rows.map((r) => r.data)).toEqual([{ pipeline: 'comercial', from: 'negociacao', to: 'ganho', by, automatico: true, contatos: [] }]);
   });
 
   it('sem entrada, cria e leva para Ganho; contato sem lead não quebra', async () => {

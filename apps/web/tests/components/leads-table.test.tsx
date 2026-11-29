@@ -28,6 +28,8 @@ const leads = [
   row('b', 'analisando', null),
   row('c', 'descartado', { stage: 'perdido' }),
   row('d', 'revisar', { stage: 'novo_lead' }),
+  row('e', 'revisar', { stage: 'ganho' }),
+  row('f', 'revisar', null),
 ];
 const cellOf = (name: string) => screen.getByRole('link', { name }).closest('tr')!;
 
@@ -42,15 +44,16 @@ describe('LeadsTable', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
-  it('com seleção, descarta os escolhidos; quem está em análise ou descartado não pode ser marcado', async () => {
+  it('com seleção, descarta os escolhidos; em análise, descartado ou ganho não pode ser marcado; revisar sem entrada pode', async () => {
     actions.discardAction.mockResolvedValue({ ok: true });
     render(<LeadsTable leads={leads} batchesById={{ b1: batch }} selectable />);
     expect((screen.getByRole('checkbox', { name: 'Selecionar Negócio b' }) as HTMLInputElement).disabled).toBe(true);
     expect((screen.getByRole('checkbox', { name: 'Selecionar Negócio c' }) as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole('checkbox', { name: 'Selecionar Negócio e' }) as HTMLInputElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Selecionar todos' }));
-    expect(screen.getByText('2 selecionados')).toBeTruthy();
+    expect(screen.getByText('3 selecionados')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Descartar/ }));
-    await waitFor(() => expect(actions.discardAction).toHaveBeenCalledWith(['a', 'd']));
-    await waitFor(() => expect(screen.queryByText('2 selecionados')).toBeNull());
+    await waitFor(() => expect(actions.discardAction).toHaveBeenCalledWith(['a', 'd', 'f']));
+    await waitFor(() => expect(screen.queryByText('3 selecionados')).toBeNull());
   });
 });

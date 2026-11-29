@@ -61,6 +61,16 @@ export function stageAfter(current: CommercialStage, trigger: AutoTrigger): Comm
   }
 }
 
+/**
+ * Descartar (tabela de Leads e do batch): lead na Comercial que não foi ganho nem perdido. Lead em revisar ainda sem
+ * entrada também (ficou sem na janela do deploy ou num ensureEntry que falhou); o descarte cria a entrada.
+ */
+export function canDiscard(leadStage: LeadStage, entryStage: CommercialStage | null | undefined): boolean {
+  if (leadStage === 'analisando' || leadStage === 'descartado' || leadStage === 'nao_contatar') return false;
+  if (!entryStage) return leadStage === 'revisar';
+  return entryStage !== 'ganho' && entryStage !== 'perdido';
+}
+
 export function canMoveManually(from: CommercialStage, to: CommercialStage): boolean {
   return from !== to;
 }

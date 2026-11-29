@@ -209,7 +209,7 @@ describe('setContactStatus na Pipeline Comercial', () => {
     expect((await entryOf(leadId))?.stage).toBe('tentando_contato');
     await setContactStatus(db, b, 'perdido', {}, by);
     expect(await entryOf(leadId)).toEqual({ stage: 'perdido', lost_reason: null });
-    expect(await moves(leadId)).toEqual([{ pipeline: 'comercial', from: 'tentando_contato', to: 'perdido', by, automatico: true }]);
+    expect(await moves(leadId)).toEqual([{ pipeline: 'comercial', from: 'tentando_contato', to: 'perdido', by, automatico: true, contatos: [] }]);
     expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [leadId])).rows[0].stage).toBe('crm');
   });
 
@@ -227,7 +227,7 @@ describe('setContactStatus na Pipeline Comercial', () => {
     const c = await mk('em_conversa', { lead_id: leadId });
     await setContactStatus(db, c, 'nao_contatar', {}, by);
     expect(await entryOf(leadId)).toEqual({ stage: 'perdido', lost_reason: 'Pediu para parar' });
-    expect(await moves(leadId)).toEqual([{ pipeline: 'comercial', from: 'em_conversa', to: 'perdido', by, automatico: true }]);
+    expect(await moves(leadId)).toEqual([{ pipeline: 'comercial', from: 'em_conversa', to: 'perdido', by, automatico: true, contatos: [] }]);
     expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [leadId])).rows[0].stage).toBe('nao_contatar');
   });
 

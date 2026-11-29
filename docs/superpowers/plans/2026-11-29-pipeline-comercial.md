@@ -313,5 +313,5 @@ it('legacyStage segue a tabela da spec', () => {
 ## Ordem de publicação (para o Gabriel, não executar)
 
 1. `pnpm db:migrate` (aplica a 0038; a 0039 está em `supabase/pending/`).
-2. `git push` na `main` (Vercel + worker).
+2. `git push` na `main` e, junto, o worker: a Vercel publica o web e o Coolify reconstrói o `sharken-worker` (conferir que o build terminou; se o webhook não disparou, redeploy à mão). Web e worker precisam ir juntos: o worker antigo leva leads a revisar sem criar a entrada (a Pipeline e o Descartar criam a que faltar, e a 0039 preenche o resto).
 3. Conferir a Pipeline em produção; então mover `supabase/pending/0039_leads_stage_cleanup.sql` para `supabase/migrations/` e rodar `pnpm db:migrate`.

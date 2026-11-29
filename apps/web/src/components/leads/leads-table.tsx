@@ -1,7 +1,7 @@
 'use client';
 
 import type { LeadListRow } from '@lps/db';
-import { BATCH_SOURCE_LABEL, batchName, batchSource, COMMERCIAL_STAGES, formatPhone, type Batch } from '@lps/domain';
+import { BATCH_SOURCE_LABEL, batchName, batchSource, canDiscard, COMMERCIAL_STAGES, formatPhone, type Batch } from '@lps/domain';
 import { Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
@@ -20,8 +20,8 @@ export function commercialLabel(lead: Pick<LeadListRow, 'stage' | 'entry'>): str
   return lead.entry ? COMMERCIAL_LABEL[lead.entry.stage]! : '—';
 }
 
-/** Só quem está na Comercial e ainda não foi perdido pode ser descartado (o servidor confere de novo). */
-const discardable = (lead: LeadListRow) => !!lead.entry && lead.entry.stage !== 'perdido' && lead.stage !== 'descartado';
+/** Na Comercial e nem ganho nem perdido, ou em revisar ainda sem entrada (o servidor confere de novo e cria a entrada). */
+const discardable = (lead: LeadListRow) => canDiscard(lead.stage, lead.entry?.stage);
 
 const checkbox = 'size-4 cursor-pointer accent-[#1f88c0] disabled:cursor-not-allowed disabled:opacity-40';
 

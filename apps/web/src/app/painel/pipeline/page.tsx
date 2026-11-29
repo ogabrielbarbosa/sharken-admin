@@ -1,4 +1,4 @@
-import { listBatches, listContactsOfLeads, listEntries, OTHER_LEAD_CONTACT, STALE, type Db } from '@lps/db';
+import { ensureMissingEntries, listBatches, listContactsOfLeads, listEntries, OTHER_LEAD_CONTACT, STALE, type Db } from '@lps/db';
 import type { Contact } from '@lps/domain';
 import { Topbar } from '@/components/layout/topbar';
 import { CommercialBoard } from '@/components/pipeline/commercial-board';
@@ -43,6 +43,8 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const filters: PipelineFilters = { origem: query.origem || undefined, responsavel: query.responsavel || undefined };
   const db = await authedDb();
   const { workspace } = await getSession();
+  // Quem ficou em revisar sem entrada aparece no quadro (em Novo lead); uma falha aqui não impede de abrir a tela.
+  await ensureMissingEntries(db).catch((err) => console.error('ensureMissingEntries', err));
   const [entries, batches, members] = await Promise.all([
     listEntries(db, { origin: filters.origem, responsible: filters.responsavel }),
     listBatches(db),

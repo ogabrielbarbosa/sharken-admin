@@ -270,8 +270,29 @@ describe('migrações', () => {
 
   it('0039 (pendente): leva as etapas antigas para revisar, recusa-as depois e close_deal não mexe em leads.stage', async () => {
     const pg = await migrated();
-    await pg.query(`insert into leads (place_id, name, stage) values ('o1', 'x', 'pagina'), ('o2', 'x', 'crm'), ('o3', 'x', 'vendido'), ('o4', 'x', 'descartado')`);
+    await pg.query(`insert into leads (place_id, name, stage) values ('o1', 'x', 'pagina'), ('o2', 'x', 'crm'), ('o3', 'x', 'vendido'), ('o4', 'x', 'descartado'),
+      ('o5', 'x', 'revisar'), ('o6', 'x', 'sem_interesse'), ('o7', 'x', 'video'), ('o8', 'x', 'analisando')`);
+    await pg.query(`update leads set stage_changed_at = '2026-01-02T03:04:05Z' where place_id like 'o%'`);
+    // o7 já tem entrada (criada pelo código): o preenchimento não mexe nela.
+    await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage) select workspace_id, id, 'em_conversa' from leads where place_id = 'o7'`);
     await pg.exec(readFileSync(join(dir, '../pending/0039_leads_stage_cleanup.sql'), 'utf8'));
+
+    // Leads que ficaram sem entrada (ex.: worker antigo na janela do deploy) ganham a entrada, pela regra da 0038.
+    const entries = await pg.query<{ place_id: string; stage: string; since: string }>(
+      `select l.place_id, e.stage, e.stage_changed_at::text as since from pipeline_entries e join leads l on l.id = e.lead_id where l.place_id like 'o%' order by l.place_id`);
+    expect(entries.rows.map(({ place_id, stage }) => ({ place_id, stage }))).toEqual([
+      { place_id: 'o1', stage: 'novo_lead' },
+      { place_id: 'o2', stage: 'novo_lead' },
+      { place_id: 'o3', stage: 'ganho' },
+      { place_id: 'o5', stage: 'novo_lead' },
+      { place_id: 'o6', stage: 'perdido' },
+      { place_id: 'o7', stage: 'em_conversa' },
+    ]);
+    // A troca de leads.stage não carimba stage_changed_at com a hora da migração.
+    const since = await pg.query<{ since: Date }>(`select distinct stage_changed_at as since from leads where place_id like 'o%'`);
+    expect(since.rows.map((r) => new Date(r.since).toISOString())).toEqual(['2026-01-02T03:04:05.000Z']);
+    const fresh = await pg.query<{ since: Date }>(`select e.stage_changed_at as since from pipeline_entries e join leads l on l.id = e.lead_id where l.place_id = 'o1'`);
+    expect(new Date(fresh.rows[0]!.since).toISOString()).toBe('2026-01-02T03:04:05.000Z');
 
     const old = await pg.query<{ place_id: string; stage: string }>(`select place_id, stage from leads where place_id like 'o%' order by place_id`);
     expect(old.rows).toEqual([
@@ -279,6 +300,10 @@ describe('migrações', () => {
       { place_id: 'o2', stage: 'revisar' },
       { place_id: 'o3', stage: 'revisar' },
       { place_id: 'o4', stage: 'descartado' },
+      { place_id: 'o5', stage: 'revisar' },
+      { place_id: 'o6', stage: 'revisar' },
+      { place_id: 'o7', stage: 'revisar' },
+      { place_id: 'o8', stage: 'analisando' },
     ]);
     for (const stage of ['completar', 'pagina', 'video', 'crm', 'vendido', 'sem_interesse']) {
       await expect(pg.query(`insert into leads (place_id, name, stage) values ('n-${stage}', 'x', '${stage}')`)).rejects.toThrow(/leads_stage_check/);

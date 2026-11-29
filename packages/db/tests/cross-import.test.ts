@@ -143,12 +143,14 @@ describe('juntar leads com entrada na Comercial', () => {
     const [a, b] = await pair();
     await entry(b, 'ganho');
     const phone = `55129${String(Date.now()).slice(-8)}`;
-    await pg.query(`insert into contacts (name, phone_e164, lead_id, origin, status, workspace_id) select 'C', $2, id, 'manual', 'em_conversa', workspace_id from leads where id = $1`, [a, phone]);
+    await pg.query(`insert into contacts (name, phone_e164, lead_id, origin, status, workspace_id, responded_at) select 'C', $2, id, 'manual', 'em_conversa', workspace_id, now() from leads where id = $1`, [a, phone]);
+    await pg.query(`insert into contacts (name, phone_e164, lead_id, origin, status, workspace_id) select 'S', $2, id, 'manual', 'contatado', workspace_id from leads where id = $1`, [a, `${phone.slice(0, -1)}9`]);
     const { kept } = await mergeLeads(db, a, b, by);
     expect(kept).toBe(a);
     expect(await entryOf(kept)).toEqual(['ganho']);
-    expect((await pg.query(`select status from contacts where lead_id = $1`, [kept])).rows).toEqual([{ status: 'fechado' }]);
-    expect(await merged(kept)).toEqual([expect.objectContaining({ from: null, to: 'ganho', juntado: true })]);
+    // Quem nunca respondeu não vira fechado (fechado não conta o limite de alcance).
+    expect((await pg.query(`select name, status from contacts where lead_id = $1 order by name`, [kept])).rows).toEqual([{ name: 'C', status: 'fechado' }, { name: 'S', status: 'contatado' }]);
+    expect(await merged(kept)).toEqual([expect.objectContaining({ from: null, to: 'ganho', juntado: true, contatos: [expect.any(String)] })]);
   });
 
   it('perdido conta como a menos avançada', async () => {
@@ -166,6 +168,19 @@ describe('juntar leads com entrada na Comercial', () => {
     expect(kept).toBe(a);
     expect(await entryOf(kept)).toEqual(['negociacao']);
     expect(await merged(kept)).toEqual([{ pipeline: 'comercial', from: null, to: 'negociacao', by, automatico: true, juntado: true }]);
+  });
+
+  it('emails, ligações e trocas de responsável do que sai passam para o que fica', async () => {
+    const [a, b] = await pair();
+    await pg.query(`insert into emails (workspace_id, lead_id, direction, status, subject) select workspace_id, id, 'saida', 'enviado', 'Oi' from leads where id = $1`, [b]);
+    await pg.query(`insert into calls (workspace_id, lead_id, outcome) select workspace_id, id, 'atendeu' from leads where id = $1`, [b]);
+    await pg.query(`insert into responsible_events (workspace_id, lead_id, to_id) select workspace_id, id, $2 from leads where id = $1`, [b, by]);
+    // O email conta como conversa: fica o lead que tem a troca de emails, mesmo sendo o mais novo.
+    const { kept, removed } = await mergeLeads(db, a, b);
+    expect(removed).toBe(a);
+    expect((await pg.query(`select subject from emails where lead_id = $1`, [kept])).rows).toEqual([{ subject: 'Oi' }]);
+    expect((await pg.query(`select outcome from calls where lead_id = $1`, [kept])).rows).toEqual([{ outcome: 'atendeu' }]);
+    expect((await pg.query(`select 1 from responsible_events where lead_id = $1 and to_id = $2`, [kept, by])).rows).toHaveLength(1);
   });
 
   it('os links rastreados do material passam para o que fica', async () => {

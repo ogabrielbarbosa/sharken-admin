@@ -3,9 +3,29 @@
 -- leads.stage passa a guardar só a triagem (analisando, revisar, descartado, nao_contatar); o resto do funil
 -- está em pipeline_entries (0038). Nada é apagado: as etapas antigas viram revisar.
 
+-- Antes de reescrever as etapas: entrada para quem ficou sem (lead que o worker antigo levou a revisar, ou criado no web
+-- antigo, na janela entre a 0038 e o deploy; ou ensureEntry que falhou). Mesma regra da 0038; quem já tem entrada fica.
+-- A entrada nasce com o stage_changed_at do lead, para o card não dizer "na etapa desde hoje".
+insert into pipeline_entries (workspace_id, pipeline, lead_id, stage, responsible_id, stage_changed_at)
+select l.workspace_id, 'comercial', l.id,
+  case
+    when l.stage = 'crm' and exists (select 1 from contacts c where c.lead_id = l.id and c.status = 'fechado') then 'ganho'
+    when l.stage in ('revisar', 'completar', 'pagina', 'video', 'crm') then 'novo_lead'
+    when l.stage = 'vendido' then 'ganho'
+    when l.stage = 'sem_interesse' then 'perdido'
+  end,
+  l.responsible_id, l.stage_changed_at
+from leads l
+where l.stage in ('revisar', 'completar', 'pagina', 'video', 'crm', 'vendido', 'sem_interesse')
+  and not exists (select 1 from pipeline_entries e where e.lead_id = l.id and e.pipeline = 'comercial');
+
 alter table leads drop constraint leads_stage_check;
 
+-- Sem o gatilho, para stage_changed_at continuar com a data de quando o lead entrou na etapa (a ordem da lista e a idade
+-- do lead dependem dela), e não a hora desta migração.
+alter table leads disable trigger leads_stage_changed_at;
 update leads set stage = 'revisar' where stage in ('completar', 'pagina', 'video', 'crm', 'vendido', 'sem_interesse');
+alter table leads enable trigger leads_stage_changed_at;
 
 alter table leads add constraint leads_stage_check check (stage in ('analisando', 'revisar', 'descartado', 'nao_contatar'));
 

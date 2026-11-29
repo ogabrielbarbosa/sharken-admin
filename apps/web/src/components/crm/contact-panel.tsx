@@ -33,7 +33,7 @@ export type PanelProps = {
   notes: ThreadMessage[];
   now: string;
   members: Member[];
-  /** Etapa da Comercial do lead: com ela, o seletor e o botão Perdido mexem na entrada, não no status do número. */
+  /** Etapa da Comercial do lead: com ela, o seletor e o botão Negócio perdido mexem na entrada; "Número perdido" fica para o número. */
   entry: EntryInfo | null;
 };
 
@@ -145,7 +145,7 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
   });
   const changeStatus = (to: ContactStatus) => {
     if (to === 'nao_contatar' && !window.confirm('Marcar como Não contatar? Isso é permanente e bloqueia o envio para este número.')) return;
-    if (to === 'perdido' && !window.confirm('Marcar este contato como perdido?')) return;
+    if (to === 'perdido' && !window.confirm(entry ? 'Marcar só este número como perdido? O negócio só sai da Pipeline se nenhum outro número seguir ativo.' : 'Marcar este contato como perdido?')) return;
     run(() => setStatusAction(contact.id, to));
   };
   const changeChat = (to: ChatState) => {
@@ -197,9 +197,24 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
                 />
               </Row>
               {entry ? (
-                <Row icon={<Tag />} label="Etapa">
-                  <InlineSelect label="Status comercial" value={entry.stage} options={STAGE_OPTIONS} disabled={pending || stage.pending} onChange={stage.change} />
-                </Row>
+                <>
+                  <Row icon={<Tag />} label="Etapa">
+                    <InlineSelect label="Status comercial" value={entry.stage} options={STAGE_OPTIONS} disabled={pending || stage.pending} onChange={stage.change} />
+                  </Row>
+                  {/* Número errado ou sem uso: perde só este número; o negócio só sai da Pipeline se nenhum outro seguir ativo. */}
+                  <Row icon={<Phone />} label="Este número">
+                    <span className="min-w-0 flex-1 truncate">{STATUS_LABEL[contact.status].label}</span>
+                    <button
+                      type="button"
+                      disabled={pending || ended || !canSetStatus(contact.status, 'perdido')}
+                      onClick={() => changeStatus('perdido')}
+                      data-tip="Só este número. O negócio continua na etapa se outro número seguir ativo."
+                      className="inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <ThumbsDown className="size-3.5" />Número perdido
+                    </button>
+                  </Row>
+                </>
               ) : (
                 <Row icon={<Tag />} label="Status">
                   <InlineSelect label="Status comercial" value={contact.status} options={statusOptions} disabled={pending || ended || contact.status === 'fechado'} onChange={changeStatus} />
@@ -295,7 +310,7 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
           <Link href={closeHref} scroll={false} className="flex h-9 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground hover:bg-white"><Handshake className="size-4" />{contact.status === 'fechado' ? 'Novo negócio' : 'Fechar negócio'}</Link>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={entry ? pending || stage.pending || entry.stage === 'perdido' : pending || ended || contact.status === 'perdido'} onClick={() => (entry ? stage.change('perdido') : changeStatus('perdido'))} className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"><ThumbsDown className="size-4" />Perdido</button>
+          <button type="button" disabled={entry ? pending || stage.pending || entry.stage === 'perdido' : pending || ended || contact.status === 'perdido'} onClick={() => (entry ? stage.change('perdido') : changeStatus('perdido'))} className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"><ThumbsDown className="size-4" />{entry ? 'Negócio perdido' : 'Perdido'}</button>
           <button type="button" disabled={pending || ended} onClick={() => changeStatus('nao_contatar')} className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"><Ban className="size-4" />Não contatar</button>
         </div>
       </footer>

@@ -54,24 +54,43 @@ export async function ensureEntry(db: Db, lead: Pick<Lead, 'id' | 'responsible_i
 /** Contatos que acompanham a etapa: Ganho fecha, Perdido perde. Não contatar e quem já fechou ou perdeu ficam como estão. */
 const KEEP: ContactStatus[] = ['nao_contatar', 'fechado', 'perdido'];
 
-export async function syncContacts(db: Db, leadId: string, status: 'fechado' | 'perdido', by: string | null) {
-  const { data, error } = await db.from('contacts').select('id, status').eq('lead_id', leadId);
+/**
+ * Ganho fecha só quem já respondeu: fechado não conta limite de alcance, e quem nunca respondeu segue no limite
+ * de um follow-up. Perdido perde todos os ativos. Devolve os ids que mudou, que vão no evento da etapa
+ * (`contatos`) para a saída manual desfazer só eles.
+ */
+export async function syncContacts(db: Db, leadId: string, status: 'fechado' | 'perdido', by: string | null): Promise<string[]> {
+  const { data, error } = await db.from('contacts').select('id, status, responded_at').eq('lead_id', leadId);
   if (error) throw new Error(error.message);
-  const ids = ((data ?? []) as { id: string; status: ContactStatus }[]).filter((c) => !KEEP.includes(c.status)).map((c) => c.id);
-  if (!ids.length) return;
+  const ids = ((data ?? []) as { id: string; status: ContactStatus; responded_at: string | null }[])
+    .filter((c) => !KEEP.includes(c.status) && (status === 'perdido' || !!c.responded_at))
+    .map((c) => c.id);
+  if (!ids.length) return [];
   // Direto no banco, sem setContactStatus: ele é quem chama a pipeline.
   const res = await db.from('contacts').update({ status, status_at: new Date().toISOString(), follow_up_at: null, changed_by: by }).in('id', ids);
   if (res.error) throw new Error(res.error.message);
+  return ids;
+}
+
+/** Ids gravados em `contatos` pelo evento que levou a entrada à etapa atual; `null` se o evento não tem (entrada de antes, ou da 0038). */
+async function syncedIds(db: Db, leadId: string, stage: CommercialStage): Promise<string[] | null> {
+  const { data, error } = await db.from('events').select('data, created_at').eq('lead_id', leadId).eq('type', 'pipeline_etapa').order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  const last = ((data ?? []) as { data: { to?: string; contatos?: unknown } }[]).find((e) => e.data?.to === stage);
+  return last && Array.isArray(last.data.contatos) ? (last.data.contatos as string[]) : null;
 }
 
 /**
- * Saída manual de Ganho ou Perdido: os contatos fechados ou perdidos voltam para Em conversa (se já responderam) ou Contatado.
- * Fechado pula os limites de alcance e perdido engana o CRM. Não contatar fica.
+ * Saída manual de Ganho ou Perdido: voltam para Em conversa (se já responderam) ou Contatado os contatos que a etapa
+ * marcou (`syncedIds`) e todo fechado (fechado pula os limites de alcance e o negócio já não está ganho).
+ * Número perdido um a um fica perdido. Sem o registro (entrada antiga), volta todo perdido, como antes. Não contatar fica.
  */
-async function reopenContacts(db: Db, leadId: string, by: string | null) {
+async function reopenContacts(db: Db, leadId: string, stage: CommercialStage, by: string | null) {
   const { data, error } = await db.from('contacts').select('id, status, responded_at').eq('lead_id', leadId).in('status', ['fechado', 'perdido']);
   if (error) throw new Error(error.message);
-  const rows = (data ?? []) as { id: string; status: ContactStatus; responded_at: string | null }[];
+  const synced = await syncedIds(db, leadId, stage);
+  const rows = ((data ?? []) as { id: string; status: ContactStatus; responded_at: string | null }[])
+    .filter((c) => c.status === 'fechado' || !synced || synced.includes(c.id));
   const now = new Date().toISOString();
   for (const status of ['em_conversa', 'contatado'] as const) {
     const ids = rows.filter((c) => (status === 'em_conversa') === !!c.responded_at).map((c) => c.id);
@@ -93,12 +112,11 @@ export async function moveEntry(db: Db, leadId: string, to: CommercialStage, opt
   if (error) throw new Error(error.message);
   const moved = ((data as PipelineEntry[] | null) ?? [])[0];
   if (!moved) return requireEntry(db, leadId);
-  await logStage(db, leadId, { from: entry.stage, to, by: opts.by, automatico: opts.automatico });
-  if (!opts.automatico && CLOSED.includes(entry.stage)) await reopenContacts(db, leadId, opts.by);
+  if (!opts.automatico && CLOSED.includes(entry.stage)) await reopenContacts(db, leadId, entry.stage, opts.by);
   // Qualificado: o worker salva no R2 a foto de perfil e os posts do Instagram (pula quem não tem ou já salvou).
   if (to === 'qualificado') await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: leadId }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${leadId}` });
-  if (to === 'ganho') await syncContacts(db, leadId, 'fechado', opts.by);
-  if (to === 'perdido') await syncContacts(db, leadId, 'perdido', opts.by);
+  const contatos = CLOSED.includes(to) ? await syncContacts(db, leadId, to === 'ganho' ? 'fechado' : 'perdido', opts.by) : undefined;
+  await logStage(db, leadId, { from: entry.stage, to, by: opts.by, automatico: opts.automatico, ...(contatos ? { contatos } : {}) });
   return moved;
 }
 
@@ -170,6 +188,21 @@ export async function setEntryResponsible(db: Db, leadId: string, userId: string
   if (error) throw new Error(error.message);
   const res = await db.from('responsible_events').insert({ workspace_id: entry.workspace_id, lead_id: leadId, from_id: entry.responsible_id, to_id: userId, by_id: by });
   if (res.error) throw new Error(res.error.message);
+}
+
+/**
+ * Cria a entrada de quem está em revisar sem ela (lead que o worker ou o web antigos levaram a revisar na janela do
+ * deploy, ou um ensureEntry que falhou em moveLead). Chamado ao abrir a Pipeline; devolve quantas criou.
+ */
+export async function ensureMissingEntries(db: Db): Promise<number> {
+  const [leads, entries] = await Promise.all([
+    fetchAll<Pick<Lead, 'id' | 'responsible_id'>>((from, to) => db.from('leads').select('id, responsible_id').eq('stage', 'revisar').order('id').range(from, to)),
+    fetchAll<{ lead_id: string }>((from, to) => db.from('pipeline_entries').select('lead_id').eq('pipeline', 'comercial').order('lead_id').range(from, to)),
+  ]);
+  const has = new Set(entries.map((e) => e.lead_id));
+  const missing = leads.filter((l) => !has.has(l.id));
+  for (const lead of missing) await ensureEntry(db, lead);
+  return missing.length;
 }
 
 /** Entradas da Comercial com o lead. `origin`: id do batch do lead, ou 'manual' para os sem batch. */

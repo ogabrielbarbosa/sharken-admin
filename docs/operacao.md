@@ -41,6 +41,8 @@ Crie um modelo DOCX no ZapSign com os campos `{{NOME}}`, `{{DOCUMENTO}}`, `{{SER
 
 ## Pendências da Pipeline Comercial
 
+Ordem de publicação: `pnpm db:migrate` (0038), `git push` na `main` e, junto com a Vercel, o worker (`sharken-worker` no Coolify). Confira no Coolify que o build do worker terminou; se o webhook não disparou, faça o redeploy à mão logo depois do push. Enquanto o worker antigo roda, o lead que ele leva de análise a revisar fica sem entrada na Comercial: a tela Pipeline cria a que faltar ao abrir (`ensureMissingEntries`), o Descartar também, e a 0039 preenche o resto antes de reescrever as etapas.
+
 Depois de publicar o código e conferir a Pipeline em produção, aplique a 0039 (`docs/ambientes.md`, "Migração pendente"). Depois dela:
 
 - Estreitar o tipo `LeadStage` (`packages/domain/src/stages.ts`) para `analisando`, `revisar`, `descartado`, `nao_contatar`, e tirar as etapas antigas de `canTransition`, `legacyStage` (`pipelines.ts`), `BOARD` (`pipeline-entries.ts`), `AFTER_QUALIFIED` (`apps/worker/src/instagram-from-site.ts`) e `STAGES_WITH_REASON` (ficha).

@@ -1,10 +1,10 @@
-import { canTransition, DISCARD_REASON, normalizeLinkUrl, parseLoomUrl, parsePageUrl, phoneMatchCandidates, instagramHandle, type Lead } from '@lps/domain';
+import { canDiscard, canTransition, DISCARD_REASON, normalizeLinkUrl, parseLoomUrl, parsePageUrl, phoneMatchCandidates, instagramHandle, type Lead } from '@lps/domain';
 import type { Db } from './client';
 import { getContactContext } from './contact';
 import { OPT_OUT_REASON, createContactFromLead, listContactsOfLeads } from './contacts';
 import { getLead, moveLead, updateLead } from './leads';
 import { LEAD_NOT_FOUND } from './pages';
-import { moveEntry } from './pipeline-entries';
+import { ensureEntry, getEntry, moveEntry } from './pipeline-entries';
 
 export type PipelineResult = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -90,14 +90,20 @@ async function unblockLead(all: Db, lead: Lead): Promise<boolean> {
 
 /**
  * Descartar na Comercial: a entrada vai para Perdido (motivo Descartado) e o lead para Descartado.
- * moveLead já leva a entrada; sem a transição (ex.: vendido), só a entrada muda.
+ * moveLead já leva a entrada; sem a transição (ex.: vendido), só a entrada muda. `false`, sem mudar nada, quando não cabe
+ * descartar (`canDiscard`: ganho, perdido ou fora da Comercial).
  */
-export async function discardFromPipeline(db: Db, leadId: string, by: string): Promise<void> {
+export async function discardFromPipeline(db: Db, leadId: string, by: string): Promise<boolean> {
   const lead = await getLead(db, leadId);
   if (!lead) throw new Error('Lead não encontrado.');
+  const current = await getEntry(db, leadId);
+  if (!canDiscard(lead.stage, current?.stage)) return false;
+  // Sem entrada (lead que ficou de fora da Comercial): cria antes, para ela ficar perdida pelo descarte.
+  if (!current) await ensureEntry(db, lead, { by });
   if (canTransition(lead.stage, 'descartado')) {
     await moveLead(db, lead, 'descartado', { exit_reason: 'Descartado por você' }, {}, { by, automatico: false });
-    return;
+    return true;
   }
   await moveEntry(db, leadId, 'perdido', { by, automatico: false, lostReason: DISCARD_REASON });
+  return true;
 }

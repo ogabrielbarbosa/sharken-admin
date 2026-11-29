@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canMoveManually, legacyStage, stageAfter } from '../src/pipelines';
+import { canDiscard, canMoveManually, legacyStage, stageAfter } from '../src/pipelines';
 
 describe('pipelines', () => {
   it('primeiro envio só avança de novo_lead', () => {
@@ -39,5 +39,16 @@ describe('pipelines', () => {
     expect(legacyStage('descartado', [])).toBeNull();
     expect(legacyStage('nao_contatar', [])).toBeNull();
     expect(legacyStage('analisando', [])).toBeNull();
+  });
+  it('descartar: quem está na Comercial e não foi ganho nem perdido; revisar sem entrada também', () => {
+    expect(canDiscard('revisar', 'novo_lead')).toBe(true);
+    expect(canDiscard('revisar', 'em_conversa')).toBe(true);
+    expect(canDiscard('revisar', null)).toBe(true);
+    expect(canDiscard('revisar', 'ganho')).toBe(false);
+    expect(canDiscard('revisar', 'perdido')).toBe(false);
+    expect(canDiscard('pagina', null)).toBe(false);
+    expect(canDiscard('analisando', null)).toBe(false);
+    expect(canDiscard('descartado', 'perdido')).toBe(false);
+    expect(canDiscard('nao_contatar', 'novo_lead')).toBe(false);
   });
 });

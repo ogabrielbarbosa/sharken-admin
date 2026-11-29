@@ -45,12 +45,8 @@ export async function discardAction(leadIds: string[]): Promise<PipelineResult> 
   const { user } = await getSession();
   let done = 0;
   try {
-    for (const id of leadIds) {
-      const entry = await getEntry(db, id);
-      if (!entry || entry.stage === 'perdido') continue;
-      await discardFromPipeline(db, id, user.id);
-      done += 1;
-    }
+    // discardFromPipeline confere a etapa e cria a entrada que faltar (lead em revisar sem entrada).
+    for (const id of leadIds) if (await discardFromPipeline(db, id, user.id)) done += 1;
   } catch (err) {
     refresh();
     return failed(err, 'Não foi possível descartar.');

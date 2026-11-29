@@ -30,12 +30,11 @@ export async function dismissDuplicate(db: Db, a: string, b: string) {
 /** Etapas em que o lead ainda não andou na pipeline. */
 const EARLY = new Set(['analisando', 'revisar', 'descartado']);
 
+/** Conversa (WhatsApp ou email) ou cliente. */
 async function hasConversation(db: Db, id: string): Promise<boolean> {
-  const [contacts, clients] = await Promise.all([
-    db.from('contacts').select('id').eq('lead_id', id).limit(1),
-    db.from('clients').select('id').eq('lead_id', id).limit(1),
-  ]);
-  return !!(contacts.data?.length || clients.data?.length);
+  const results = await Promise.all(['contacts', 'clients', 'emails'].map((t) => db.from(t).select('id').eq('lead_id', id).limit(1)));
+  for (const r of results) if (r.error) throw new Error(r.error.message);
+  return results.some((r) => !!r.data?.length);
 }
 
 /** Ordem de avanço na Comercial: Perdido é a menos avançada. */
@@ -67,15 +66,16 @@ async function mergeEntries(db: Db, keepId: string, dropId: string, by: string |
     const res = await db.from('pipeline_entries').update({ lead_id: keepId }).eq('id', dropped.id);
     if (res.error) throw new Error(res.error.message);
     if (pipeline !== 'comercial') continue;
-    await logStage(db, keepId, { from: kept?.stage ?? null, to: dropped.stage, by, automatico: true, juntado: true });
-    if (dropped.stage === 'ganho') await syncContacts(db, keepId, 'fechado', by);
-    if (dropped.stage === 'perdido') await syncContacts(db, keepId, 'perdido', by);
+    const contatos = dropped.stage === 'ganho' || dropped.stage === 'perdido'
+      ? await syncContacts(db, keepId, dropped.stage === 'ganho' ? 'fechado' : 'perdido', by)
+      : undefined;
+    await logStage(db, keepId, { from: kept?.stage ?? null, to: dropped.stage, by, automatico: true, juntado: true, ...(contatos ? { contatos } : {}) });
   }
 }
 
 /**
  * Junta dois leads que são o mesmo negócio. Fica o que já andou mais (conversa ou cliente, depois etapa,
- * depois o mais antigo); ele ganha os dados que faltavam e os batches, eventos e materiais do outro.
+ * depois o mais antigo); ele ganha os dados que faltavam e os batches, eventos, materiais, emails e ligações do outro.
  * Dois leads com conversa não se juntam aqui.
  */
 export async function mergeLeads(db: Db, aId: string, bId: string, by: string | null = null): Promise<{ kept: string; removed: string }> {
@@ -100,7 +100,11 @@ export async function mergeLeads(db: Db, aId: string, bId: string, by: string | 
     await db.from('batch_leads').upsert({ ...l, lead_id: keep.id }, { onConflict: 'batch_id,lead_id', ignoreDuplicates: true });
   }
   await mergeEntries(db, keep.id, drop.id, by);
-  for (const table of ['events', 'lead_assets', 'pages', 'material_links']) await db.from(table).update({ lead_id: keep.id }).eq('lead_id', drop.id);
+  // Tudo que é do lead e cairia em cascata com ele passa para o que fica.
+  for (const table of ['events', 'lead_assets', 'pages', 'material_links', 'emails', 'calls', 'responsible_events']) {
+    const res = await db.from(table).update({ lead_id: keep.id }).eq('lead_id', drop.id);
+    if (res.error) throw new Error(`Falha ao juntar (${table}): ${res.error.message}`);
+  }
   const { error } = await db.from('leads').delete().eq('id', drop.id);
   if (error) throw new Error(`Falha ao juntar: ${error.message}`);
   await logEvent(db, keep.id, 'juntado', { removido: drop.id, nome: drop.name });

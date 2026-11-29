@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/client';
 import { getLead, moveLead } from '../src/leads';
 import { discardFromPipeline } from '../src/pipeline';
-import { advanceEntry, ensureEntry, getEntry, listEntries, moveEntry, setEntryResponsible } from '../src/pipeline-entries';
+import { advanceEntry, ensureEntry, ensureMissingEntries, getEntry, listEntries, moveEntry, setEntryResponsible } from '../src/pipeline-entries';
 import { migratedDb } from './migrated-db';
 
 let pg: PGlite;
@@ -69,13 +69,46 @@ describe('moveEntry', () => {
     expect(await stageEvents(id)).toEqual([{ pipeline: 'comercial', from: 'em_conversa', to: 'qualificado', by: owner, automatico: false }]);
   });
 
-  it('em ganho fecha os contatos ativos e deixa o não contatar', async () => {
+  it('em ganho fecha só os contatos que responderam; quem nunca respondeu e o não contatar ficam', async () => {
     const id = await mkEntry('negociacao');
     const talking = await mkContact(id, 'em_conversa');
+    await pg.query(`update contacts set responded_at = now() where id = $1`, [talking]);
+    const silent = await mkContact(id, 'contatado');
+    const followUp = await mkContact(id, 'follow_up');
     const blocked = await mkContact(id, 'nao_contatar');
     await moveEntry(db, id, 'ganho', { by: owner, automatico: false });
     expect(await contactStatus(talking)).toBe('fechado');
+    expect(await contactStatus(silent)).toBe('contatado');
+    expect(await contactStatus(followUp)).toBe('follow_up');
     expect(await contactStatus(blocked)).toBe('nao_contatar');
+  });
+
+  it('saída manual de perdido só reabre os números que o Perdido da entrada marcou; o perdido um a um fica', async () => {
+    const id = await mkEntry('em_conversa');
+    const wrong = await mkContact(id, 'perdido');
+    const active = await mkContact(id, 'contatado');
+    await moveEntry(db, id, 'perdido', { by: owner, automatico: false, lostReason: 'Sem verba' });
+    expect(await contactStatus(active)).toBe('perdido');
+    await moveEntry(db, id, 'em_conversa', { by: owner, automatico: false });
+    expect(await contactStatus(active)).toBe('contatado');
+    expect(await contactStatus(wrong)).toBe('perdido');
+  });
+
+  it('saída manual de ganho reabre o fechado pelo contrato e os que o Ganho fechou; perdido um a um fica', async () => {
+    const id = await mkEntry('negociacao');
+    const closer = await mkContact(id, 'fechado');
+    await pg.query(`update contacts set responded_at = now() where id = $1`, [closer]);
+    const other = await mkContact(id, 'em_conversa');
+    await pg.query(`update contacts set responded_at = now() where id = $1`, [other]);
+    const wrong = await mkContact(id, 'perdido');
+    const silent = await mkContact(id, 'contatado');
+    await moveEntry(db, id, 'ganho', { by: null, automatico: true });
+    expect(await contactStatus(other)).toBe('fechado');
+    await moveEntry(db, id, 'negociacao', { by: owner, automatico: false });
+    expect(await contactStatus(closer)).toBe('em_conversa');
+    expect(await contactStatus(other)).toBe('em_conversa');
+    expect(await contactStatus(wrong)).toBe('perdido');
+    expect(await contactStatus(silent)).toBe('contatado');
   });
 
   it('em perdido os contatos viram perdido e o motivo fica gravado; ao sair, o motivo some', async () => {
@@ -156,18 +189,37 @@ describe('moveLead e a entrada', () => {
 
   it('descartar pela pipeline: entrada perdida com o motivo e lead descartado; restaurar volta para novo_lead', async () => {
     const id = await mkEntry('tentando_contato');
-    await discardFromPipeline(db, id, owner);
+    expect(await discardFromPipeline(db, id, owner)).toBe(true);
     const entry = await getEntry(db, id);
     expect(entry?.stage).toBe('perdido');
     expect(entry?.lost_reason).toBe(DISCARD_REASON);
     expect((await getLead(db, id))?.stage).toBe('descartado');
-    expect(await stageEvents(id)).toEqual([{ pipeline: 'comercial', from: 'tentando_contato', to: 'perdido', by: owner, automatico: false }]);
+    expect(await stageEvents(id)).toEqual([{ pipeline: 'comercial', from: 'tentando_contato', to: 'perdido', by: owner, automatico: false, contatos: [] }]);
 
     await moveLead(db, { id, stage: 'descartado' }, 'revisar');
     const back = await getEntry(db, id);
     expect(back?.stage).toBe('novo_lead');
     expect(back?.lost_reason).toBeNull();
     expect((await stageEvents(id)).map((e) => e.to)).toEqual(['perdido', 'novo_lead']);
+  });
+
+  it('descartar lead em revisar sem entrada: cria a entrada e ela fica perdida pelo descarte', async () => {
+    const id = await mkLead('revisar');
+    expect(await discardFromPipeline(db, id, owner)).toBe(true);
+    const entry = await getEntry(db, id);
+    expect(entry?.stage).toBe('perdido');
+    expect(entry?.lost_reason).toBe(DISCARD_REASON);
+    expect((await getLead(db, id))?.stage).toBe('descartado');
+  });
+
+  it('descartar não mexe em ganho, perdido nem em lead fora da Comercial', async () => {
+    const won = await mkEntry('ganho');
+    expect(await discardFromPipeline(db, won, owner)).toBe(false);
+    expect((await getEntry(db, won))?.stage).toBe('ganho');
+    const analysing = await mkLead('analisando');
+    expect(await discardFromPipeline(db, analysing, owner)).toBe(false);
+    expect(await getEntry(db, analysing)).toBeNull();
+    expect((await getLead(db, analysing))?.stage).toBe('analisando');
   });
 
   it('não contatar leva a entrada para perdido', async () => {
@@ -229,6 +281,18 @@ describe('listEntries e responsável', () => {
     const batchIds = (await listEntries(db, { origin: batchId })).map((e) => e.lead_id);
     expect(batchIds).toContain(fromBatch);
     expect(batchIds).not.toContain(manual);
+  });
+
+  it('ensureMissingEntries cria a entrada de quem está em revisar sem ela, e só uma vez', async () => {
+    const orphan = await mkLead('revisar');
+    const analysing = await mkLead('analisando');
+    const existing = await mkEntry('em_conversa');
+    expect(await ensureMissingEntries(db)).toBeGreaterThanOrEqual(1);
+    expect((await getEntry(db, orphan))?.stage).toBe('novo_lead');
+    expect(await getEntry(db, analysing)).toBeNull();
+    expect((await getEntry(db, existing))?.stage).toBe('em_conversa');
+    expect(await ensureMissingEntries(db)).toBe(0);
+    expect((await listEntries(db)).map((e) => e.lead_id)).toContain(orphan);
   });
 
   it('setEntryResponsible grava e registra a troca; o filtro por responsável funciona', async () => {
