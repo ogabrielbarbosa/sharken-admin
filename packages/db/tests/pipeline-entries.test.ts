@@ -1,0 +1,171 @@
+import type { PGlite } from '@electric-sql/pglite';
+import { DISCARD_REASON, type CommercialStage, type LeadStage } from '@lps/domain';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { Db } from '../src/client';
+import { getLead, moveLead } from '../src/leads';
+import { discardFromPipeline } from '../src/pipeline';
+import { advanceEntry, ensureEntry, getEntry, listEntries, moveEntry, setEntryResponsible } from '../src/pipeline-entries';
+import { migratedDb } from './migrated-db';
+
+let pg: PGlite;
+let db: Db;
+let batchId: string;
+let n = 0;
+const owner = '00000000-0000-4000-8000-000000000001';
+
+beforeAll(async () => {
+  ({ pg, db } = await migratedDb());
+  batchId = (await pg.query<{ id: string }>(`insert into batches (location, location_key, business_type, quantity, criteria) values ('Rio', 'rio', 'padaria', 5, '{}') returning id`)).rows[0]!.id;
+  const ws = (await pg.query<{ id: string }>(`select id from workspaces where slug = 'sharken'`)).rows[0]!.id;
+  await pg.query(`insert into workspace_members (workspace_id, user_id, role) values ($1, $2, 'owner') on conflict do nothing`, [ws, owner]);
+}, 30000);
+
+async function mkLead(stage: LeadStage = 'revisar', withBatch = true) {
+  n += 1;
+  return (await pg.query<{ id: string }>(
+    `insert into leads (place_id, name, stage, batch_id) values ($1, $2, $3, $4) returning id`,
+    [`pe-${n}`, `Lead ${n}`, stage, withBatch ? batchId : null],
+  )).rows[0]!.id;
+}
+
+async function mkEntry(stage: CommercialStage, leadStage: LeadStage = 'revisar') {
+  const id = await mkLead(leadStage);
+  await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage) select workspace_id, id, $2 from leads where id = $1`, [id, stage]);
+  return id;
+}
+
+async function mkContact(leadId: string, status: string) {
+  n += 1;
+  return (await pg.query<{ id: string }>(
+    `insert into contacts (name, phone_e164, origin, status, lead_id) values ('C', $1, 'manual', $2, $3) returning id`,
+    [`55219${String(20000000 + n)}`, status, leadId],
+  )).rows[0]!.id;
+}
+
+const contactStatus = async (id: string) => (await pg.query<{ status: string }>(`select status from contacts where id = $1`, [id])).rows[0]!.status;
+const stageEvents = async (leadId: string) =>
+  (await pg.query<{ data: { pipeline: string; from: string | null; to: string; by: string | null; automatico: boolean } }>(
+    `select data from events where lead_id = $1 and type = 'pipeline_etapa' order by created_at, id`, [leadId])).rows.map((r) => r.data);
+
+describe('ensureEntry', () => {
+  it('cria uma vez só, em novo_lead, com o evento', async () => {
+    const id = await mkLead();
+    const a = await ensureEntry(db, { id, responsible_id: null }, { by: owner });
+    const b = await ensureEntry(db, { id, responsible_id: null });
+    expect(a.id).toBe(b.id);
+    expect(a.stage).toBe('novo_lead');
+    expect((await pg.query(`select 1 from pipeline_entries where lead_id = $1`, [id])).rows).toHaveLength(1);
+    expect(await stageEvents(id)).toEqual([{ pipeline: 'comercial', from: null, to: 'novo_lead', by: owner, automatico: true }]);
+  });
+});
+
+describe('moveEntry', () => {
+  it('em qualificado põe o instagram_media na fila', async () => {
+    const id = await mkEntry('em_conversa');
+    const entry = await moveEntry(db, id, 'qualificado', { by: owner, automatico: false });
+    expect(entry.stage).toBe('qualificado');
+    const jobs = (await pg.query(`select 1 from jobs where type = 'instagram_media' and payload->>'lead_id' = $1`, [id])).rows;
+    expect(jobs).toHaveLength(1);
+    expect(await stageEvents(id)).toEqual([{ pipeline: 'comercial', from: 'em_conversa', to: 'qualificado', by: owner, automatico: false }]);
+  });
+
+  it('em ganho fecha os contatos ativos e deixa o não contatar', async () => {
+    const id = await mkEntry('negociacao');
+    const talking = await mkContact(id, 'em_conversa');
+    const blocked = await mkContact(id, 'nao_contatar');
+    await moveEntry(db, id, 'ganho', { by: owner, automatico: false });
+    expect(await contactStatus(talking)).toBe('fechado');
+    expect(await contactStatus(blocked)).toBe('nao_contatar');
+  });
+
+  it('em perdido os contatos viram perdido e o motivo fica gravado; ao sair, o motivo some', async () => {
+    const id = await mkEntry('em_conversa');
+    const c = await mkContact(id, 'contatado');
+    const lost = await moveEntry(db, id, 'perdido', { by: owner, automatico: false, lostReason: 'Sem verba' });
+    expect(lost.lost_reason).toBe('Sem verba');
+    expect(await contactStatus(c)).toBe('perdido');
+    const back = await moveEntry(db, id, 'em_conversa', { by: owner, automatico: false });
+    expect(back.lost_reason).toBeNull();
+  });
+});
+
+describe('advanceEntry', () => {
+  it('resposta em material_enviado não muda nada', async () => {
+    const id = await mkEntry('material_enviado');
+    expect(await advanceEntry(db, id, 'resposta')).toBeNull();
+    expect((await getEntry(db, id))?.stage).toBe('material_enviado');
+    expect(await stageEvents(id)).toEqual([]);
+  });
+
+  it('primeiro envio em lead revisar sem entrada: cria e vai para tentando_contato', async () => {
+    const id = await mkLead('revisar');
+    const entry = await advanceEntry(db, id, 'primeiro_envio', owner);
+    expect(entry?.stage).toBe('tentando_contato');
+    expect((await stageEvents(id)).map((e) => [e.from, e.to, e.automatico])).toEqual([[null, 'novo_lead', true], ['novo_lead', 'tentando_contato', true]]);
+  });
+
+  it('não cria entrada para lead em analisando', async () => {
+    const id = await mkLead('analisando');
+    expect(await advanceEntry(db, id, 'primeiro_envio')).toBeNull();
+    expect(await getEntry(db, id)).toBeNull();
+  });
+});
+
+describe('moveLead e a entrada', () => {
+  it('revisar cria a entrada em novo_lead', async () => {
+    const id = await mkLead('analisando');
+    await moveLead(db, { id, stage: 'analisando' }, 'revisar');
+    expect((await getEntry(db, id))?.stage).toBe('novo_lead');
+  });
+
+  it('descartar pela pipeline: entrada perdida com o motivo e lead descartado; restaurar volta para novo_lead', async () => {
+    const id = await mkEntry('tentando_contato');
+    await discardFromPipeline(db, id, owner);
+    const entry = await getEntry(db, id);
+    expect(entry?.stage).toBe('perdido');
+    expect(entry?.lost_reason).toBe(DISCARD_REASON);
+    expect((await getLead(db, id))?.stage).toBe('descartado');
+    expect(await stageEvents(id)).toEqual([{ pipeline: 'comercial', from: 'tentando_contato', to: 'perdido', by: owner, automatico: false }]);
+
+    await moveLead(db, { id, stage: 'descartado' }, 'revisar');
+    const back = await getEntry(db, id);
+    expect(back?.stage).toBe('novo_lead');
+    expect(back?.lost_reason).toBeNull();
+    expect((await stageEvents(id)).map((e) => e.to)).toEqual(['perdido', 'novo_lead']);
+  });
+
+  it('não contatar leva a entrada para perdido', async () => {
+    const id = await mkEntry('em_conversa');
+    await moveLead(db, { id, stage: 'revisar' }, 'nao_contatar');
+    expect((await getEntry(db, id))?.stage).toBe('perdido');
+  });
+
+  it('o descarte da análise não cria entrada', async () => {
+    const id = await mkLead('analisando');
+    await moveLead(db, { id, stage: 'analisando' }, 'descartado');
+    expect(await getEntry(db, id)).toBeNull();
+  });
+});
+
+describe('listEntries e responsável', () => {
+  it('origin manual só traz lead sem batch', async () => {
+    const manual = await mkLead('revisar', false);
+    await ensureEntry(db, { id: manual, responsible_id: null });
+    const fromBatch = await mkEntry('novo_lead');
+    const manualIds = (await listEntries(db, { origin: 'manual' })).map((e) => e.lead.id);
+    expect(manualIds).toContain(manual);
+    expect(manualIds).not.toContain(fromBatch);
+    const batchIds = (await listEntries(db, { origin: batchId })).map((e) => e.lead_id);
+    expect(batchIds).toContain(fromBatch);
+    expect(batchIds).not.toContain(manual);
+  });
+
+  it('setEntryResponsible grava e registra a troca; o filtro por responsável funciona', async () => {
+    const id = await mkEntry('novo_lead');
+    await setEntryResponsible(db, id, owner, owner);
+    expect((await getEntry(db, id))?.responsible_id).toBe(owner);
+    const ev = (await pg.query(`select from_id, to_id, by_id from responsible_events where lead_id = $1`, [id])).rows;
+    expect(ev).toEqual([{ from_id: null, to_id: owner, by_id: owner }]);
+    expect((await listEntries(db, { responsible: owner })).map((e) => e.lead_id)).toEqual([id]);
+  });
+});

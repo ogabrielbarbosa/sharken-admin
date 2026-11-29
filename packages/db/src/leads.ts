@@ -2,6 +2,7 @@ import { assertTransition, classifyLink, dedupeLeads, findMatch, keysOf, mergeIn
 import type { Db } from './client';
 import { fetchAll } from './fetch-all';
 import { enqueueJob } from './jobs';
+import { syncEntryWithLead } from './pipeline-entries';
 
 export async function getLead(db: Db, id: string): Promise<Lead | null> {
   const { data } = await db.from('leads').select().eq('id', id).maybeSingle();
@@ -98,16 +99,17 @@ export async function logEvent(db: Db, leadId: string, type: string, data: objec
   await db.from('events').insert({ lead_id: leadId, type, data });
 }
 
-/** Única forma de mudar a etapa: valida a transição e registra o evento. */
-export async function moveLead(db: Db, lead: Pick<Lead, 'id' | 'stage'>, to: LeadStage, patch: Partial<Lead> = {}, eventData: object = {}) {
+/**
+ * Única forma de mudar a etapa: valida a transição, registra o evento e leva a entrada da Comercial junto
+ * (entra em Novo lead; descartado ou não contatar vira Perdido; restaurar um descartado volta a Novo lead).
+ * `entry.by`/`entry.automatico` vão para o evento da Comercial (padrão: automático, sem autor).
+ */
+export async function moveLead(db: Db, lead: Pick<Lead, 'id' | 'stage'> & Partial<Pick<Lead, 'responsible_id'>>, to: LeadStage, patch: Partial<Lead> = {}, eventData: object = {}, entry: { by?: string | null; automatico?: boolean } = {}) {
   assertTransition(lead.stage, to);
   await updateLead(db, lead.id, { ...patch, stage: to });
   await logEvent(db, lead.id, `etapa_${to}`, eventData);
-  // Qualificado: o worker salva no R2 a foto de perfil e os posts do Instagram (pula quem não tem ou já salvou).
-  if (to === 'completar') await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: lead.id }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${lead.id}` });
+  await syncEntryWithLead(db, lead, to, { by: entry.by ?? null, automatico: entry.automatico ?? true });
 }
-
-export const INSTAGRAM_MEDIA_JOB = 'instagram_media';
 
 /** Leads do workspace que podem ser o mesmo negócio de algum dos que chegaram (mesma chave forte). */
 async function matchCandidates(db: Db, leads: NewLead[]): Promise<Lead[]> {

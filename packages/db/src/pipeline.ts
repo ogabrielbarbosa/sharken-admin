@@ -1,9 +1,10 @@
-import { canCompleteInfo, normalizeLinkUrl, parseLoomUrl, parsePageUrl, phoneMatchCandidates, instagramHandle, type Lead, type PipelineColumn } from '@lps/domain';
+import { canCompleteInfo, canTransition, DISCARD_REASON, normalizeLinkUrl, parseLoomUrl, parsePageUrl, phoneMatchCandidates, instagramHandle, type Lead, type PipelineColumn } from '@lps/domain';
 import type { Db } from './client';
 import { getContactContext } from './contact';
 import { OPT_OUT_REASON, createContactFromLead } from './contacts';
 import { getLead, moveLead, updateLead } from './leads';
 import { listAssets } from './lead-assets';
+import { moveEntry } from './pipeline-entries';
 
 export type PipelineResult = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -117,4 +118,18 @@ async function unblockLead(all: Db, lead: Lead): Promise<boolean> {
   if (phones.length && (await check(all.from('contacts').select('id').in('phone_e164', phones).eq('status', 'nao_contatar'))).length) return false;
   if (blocks.length) await check(all.from('do_not_contact').delete().in('id', blocks));
   return true;
+}
+
+/**
+ * Descartar na Comercial: a entrada vai para Perdido (motivo Descartado) e o lead para Descartado.
+ * moveLead já leva a entrada; sem a transição (ex.: vendido), só a entrada muda.
+ */
+export async function discardFromPipeline(db: Db, leadId: string, by: string): Promise<void> {
+  const lead = await getLead(db, leadId);
+  if (!lead) throw new Error('Lead não encontrado.');
+  if (canTransition(lead.stage, 'descartado')) {
+    await moveLead(db, lead, 'descartado', { exit_reason: 'Descartado por você' }, {}, { by, automatico: false });
+    return;
+  }
+  await moveEntry(db, leadId, 'perdido', { by, automatico: false, lostReason: DISCARD_REASON });
 }

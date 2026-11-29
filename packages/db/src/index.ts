@@ -2,6 +2,7 @@ export * from './client';
 export * from './jobs';
 export * from './batches';
 export * from './leads';
+export * from './pipeline-entries';
 export * from './contact';
 export * from './contacts';
 export * from './clients';

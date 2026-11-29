@@ -9,6 +9,9 @@ export type Job = {
   workspace_id: string | null;
 };
 
+/** Imagens do Instagram no R2 (posto na fila quando a entrada chega em Qualificado). */
+export const INSTAGRAM_MEDIA_JOB = 'instagram_media';
+
 export async function enqueueJob(db: Db, job: { type: string; payload: object; dedupeKey?: string; runAfter?: Date }) {
   const row = {
     type: job.type,
