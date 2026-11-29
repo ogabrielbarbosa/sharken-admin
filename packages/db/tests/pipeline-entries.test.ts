@@ -45,7 +45,7 @@ async function mkContact(leadId: string, status: string) {
 const contactStatus = async (id: string) => (await pg.query<{ status: string }>(`select status from contacts where id = $1`, [id])).rows[0]!.status;
 const stageEvents = async (leadId: string) =>
   (await pg.query<{ data: { pipeline: string; from: string | null; to: string; by: string | null; automatico: boolean } }>(
-    `select data from events where lead_id = $1 and type = 'pipeline_etapa' order by created_at, id`, [leadId])).rows.map((r) => r.data);
+    `select data from events where lead_id = $1 and type = 'pipeline_etapa' order by created_at, ctid`, [leadId])).rows.map((r) => r.data);
 
 describe('ensureEntry', () => {
   it('cria uma vez só, em novo_lead, com o evento', async () => {
@@ -144,6 +144,41 @@ describe('moveLead e a entrada', () => {
     const id = await mkLead('analisando');
     await moveLead(db, { id, stage: 'analisando' }, 'descartado');
     expect(await getEntry(db, id)).toBeNull();
+  });
+});
+
+describe('moveEntry com a etapa mudada no meio', () => {
+  it('não sobrescreve, nem registra, nem mexe nos contatos quando outra chamada já mudou a etapa', async () => {
+    const id = await mkEntry('novo_lead');
+    const c = await mkContact(id, 'em_conversa');
+    // A primeira leitura da entrada vê novo_lead; logo depois outra chamada leva para em_conversa.
+    let first = true;
+    const racing = new Proxy(db, {
+      get(target, prop) {
+        if (prop !== 'from') return Reflect.get(target, prop);
+        return (table: string) => {
+          const q = target.from(table);
+          if (table !== 'pipeline_entries' || !first) return q;
+          first = false;
+          const wrapped: object = new Proxy(q, {
+            get(qt, p) {
+              const v = Reflect.get(qt, p);
+              // Os métodos encadeados devolvem o próprio construtor: mantém o embrulho.
+              if (p !== 'then') return typeof v === 'function' ? (...a: unknown[]) => { const r = (v as Function).apply(qt, a); return r === qt ? wrapped : r; } : v;
+              return (res: (x: unknown) => unknown, rej: (e: unknown) => unknown) => (v as Function).call(qt, async (r: unknown) => {
+                await pg.query(`update pipeline_entries set stage = 'em_conversa' where lead_id = $1`, [id]);
+                return res(r);
+              }, rej);
+            },
+          });
+          return wrapped;
+        };
+      },
+    }) as Db;
+    const got = await moveEntry(racing, id, 'perdido', { by: owner, automatico: false, lostReason: 'x' });
+    expect(got.stage).toBe('em_conversa');
+    expect(await stageEvents(id)).toEqual([]);
+    expect(await contactStatus(c)).toBe('em_conversa');
   });
 });
 

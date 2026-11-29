@@ -110,7 +110,7 @@ export async function stepBackAction(leadId: string, from: 'pagina' | 'video'): 
 
 /** Descartado ou Não contatar → coluna em que o cartão foi solto. */
 export async function restoreAction(leadId: string, column: PipelineColumn): Promise<PipelineResult> {
-  const result = await restoreLead(await authedDb(), leadId, column, createAdminClient());
+  const result = await restoreLead(await authedDb(), leadId, column, createAdminClient(), (await getSession()).user.id);
   refresh();
   return result;
 }

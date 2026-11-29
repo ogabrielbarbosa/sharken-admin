@@ -1,4 +1,4 @@
-import { DISCARD_REASON, stageAfter, type AutoTrigger, type CommercialStage, type ContactStatus, type Lead, type LeadStage, type PipelineEntry, type PipelineKey } from '@lps/domain';
+import { BLOCK_REASON, DISCARD_REASON, stageAfter, type AutoTrigger, type CommercialStage, type ContactStatus, type Lead, type LeadStage, type PipelineEntry, type PipelineKey } from '@lps/domain';
 import type { Db } from './client';
 import { fetchAll } from './fetch-all';
 import { enqueueJob, INSTAGRAM_MEDIA_JOB } from './jobs';
@@ -9,6 +9,8 @@ import { workspaceOf } from './scope';
 /** Etapas do lead (preparação) que ainda não entram na Comercial. */
 const OUTSIDE: LeadStage[] = ['analisando', 'descartado', 'nao_contatar'];
 const CHUNK = 150;
+const RESTORED_FROM: LeadStage[] = ['descartado', 'nao_contatar'];
+const BOARD: LeadStage[] = ['revisar', 'completar', 'pagina', 'video'];
 
 export async function getEntry(db: Db, leadId: string, pipeline: PipelineKey = 'comercial'): Promise<PipelineEntry | null> {
   const { data, error } = await db.from('pipeline_entries').select().eq('pipeline', pipeline).eq('lead_id', leadId).maybeSingle();
@@ -66,14 +68,17 @@ export async function moveEntry(db: Db, leadId: string, to: CommercialStage, opt
   const entry = await requireEntry(db, leadId);
   if (entry.stage === to) return entry;
   const patch = { stage: to, lost_reason: to === 'perdido' ? (opts.lostReason ?? null) : null };
-  const { data, error } = await db.from('pipeline_entries').update(patch).eq('id', entry.id).select().single();
+  // Só se ninguém mudou a etapa no meio: senão fica a mudança do outro, sem evento nem efeitos.
+  const { data, error } = await db.from('pipeline_entries').update(patch).eq('id', entry.id).eq('stage', entry.stage).select();
   if (error) throw new Error(error.message);
+  const moved = ((data as PipelineEntry[] | null) ?? [])[0];
+  if (!moved) return requireEntry(db, leadId);
   await logStage(db, leadId, { from: entry.stage, to, by: opts.by, automatico: opts.automatico });
   // Qualificado: o worker salva no R2 a foto de perfil e os posts do Instagram (pula quem não tem ou já salvou).
   if (to === 'qualificado') await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: leadId }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${leadId}` });
   if (to === 'ganho') await syncContacts(db, leadId, 'fechado', opts.by);
   if (to === 'perdido') await syncContacts(db, leadId, 'perdido', opts.by);
-  return data as PipelineEntry;
+  return moved;
 }
 
 /** Avanço por um acontecimento (envio, resposta, material, fechamento, pedido para parar). `null` se não mudou. */
@@ -101,14 +106,15 @@ export async function syncEntryWithLead(db: Db, lead: Pick<Lead, 'id' | 'stage'>
   if (to === 'nao_contatar') {
     const entry = await getEntry(db, lead.id);
     const next = entry && stageAfter(entry.stage, 'parou');
-    if (next) await moveEntry(db, lead.id, next, opts);
+    if (next) await moveEntry(db, lead.id, next, { ...opts, lostReason: BLOCK_REASON });
     return;
   }
-  // Só entra pela Revisão ou ao restaurar um descartado; as outras etapas antigas não mexem na Comercial.
-  if (to !== 'revisar' && lead.stage !== 'descartado') return;
+  // Só entra pela Revisão ou ao restaurar (descartado ou não contatar de volta ao quadro); as outras etapas antigas não mexem na Comercial.
+  const restoring = RESTORED_FROM.includes(lead.stage) && BOARD.includes(to);
+  if (to !== 'revisar' && !restoring) return;
   const entry = await ensureEntry(db, { id: lead.id, responsible_id: lead.responsible_id ?? null }, { by: opts.by });
-  // Restaurar um descartado traz a entrada de volta; perdido por outro motivo fica.
-  if (lead.stage === 'descartado' && entry.stage === 'perdido' && entry.lost_reason === DISCARD_REASON) {
+  // A restauração traz de volta a entrada perdida pelo descarte ou pelo bloqueio; perdido por outro motivo fica.
+  if (restoring && entry.stage === 'perdido' && (entry.lost_reason === DISCARD_REASON || entry.lost_reason === BLOCK_REASON)) {
     await moveEntry(db, lead.id, 'novo_lead', opts);
   }
 }

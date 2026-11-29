@@ -3,12 +3,15 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import type { LeadStage } from '@lps/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { listLeads } from '../src/leads';
+import { BLOCK_REASON, DISCARD_REASON } from '@lps/domain';
+import { listLeads, moveLead } from '../src/leads';
+import { ensureEntry, getEntry, moveEntry } from '../src/pipeline-entries';
 import { completeInfo, qualifyLeads, restoreLead, savePageUrl, saveLoomUrl, stepBack, BLOCKED_LEAD, OPTED_OUT_LEAD, STALE } from '../src/pipeline';
 import { fakeDb } from './fake-db';
 import { TEST_WORKSPACE_DEFAULTS } from './test-defaults';
 
 const dir = join(import.meta.dirname, '../../../supabase/migrations');
+const USER = '00000000-0000-4000-8000-0000000000aa';
 const LOOM = 'https://www.loom.com/share/abc123def456';
 let pg: PGlite;
 let n = 0;
@@ -193,6 +196,15 @@ describe('restoreLead', () => {
     }
   });
 
+  it('restaurar um descartado para Qualificado também traz a entrada de volta', async () => {
+    const id = await lead('revisar');
+    await ensureEntry(db(), { id, responsible_id: null });
+    await moveLead(db(), { id, stage: 'revisar' }, 'descartado');
+    expect(await getEntry(db(), id)).toMatchObject({ stage: 'perdido', lost_reason: DISCARD_REASON });
+    expect(await restoreLead(db(), id, 'qualificado')).toEqual({ ok: true });
+    expect((await getEntry(db(), id))?.stage).toBe('novo_lead');
+  });
+
   it('não pula para Vídeo sem página, nem volta quem está bloqueado ou já saiu', async () => {
     const id = await lead('descartado');
     expect((await restoreLead(db(), id, 'video')).ok).toBe(false);
@@ -217,6 +229,20 @@ describe('restoreLead de Não contatar', () => {
     expect(await restoreLead(db(), id, 'novo')).toEqual({ ok: true });
     expect((await row(id)).stage).toBe('revisar');
     expect(await blocks('5521900000801')).toBe(0);
+  });
+
+  it('o bloqueio no painel leva a entrada para Perdido e a restauração a traz para Novo lead, com o autor', async () => {
+    const phone = '5521900000804';
+    const id = await lead('revisar', { phone });
+    await ensureEntry(db(), { id, responsible_id: null });
+    await moveEntry(db(), id, 'em_conversa', { by: null, automatico: false });
+    await moveLead(db(), { id, stage: 'revisar' }, 'nao_contatar', { exit_reason: 'Marcado como não contatar' });
+    await pg.query(`insert into do_not_contact (phone_e164, reason) values ($1, 'Marcado como não contatar')`, [phone]);
+    expect(await getEntry(db(), id)).toMatchObject({ stage: 'perdido', lost_reason: BLOCK_REASON });
+    expect(await restoreLead(db(), id, 'novo', db(), USER)).toEqual({ ok: true });
+    expect(await getEntry(db(), id)).toMatchObject({ stage: 'novo_lead', lost_reason: null });
+    const last = (await pg.query<{ data: Record<string, unknown> }>(`select data from events where lead_id = $1 and type = 'pipeline_etapa' order by created_at desc, ctid desc limit 1`, [id])).rows[0]!.data;
+    expect(last).toMatchObject({ from: 'perdido', to: 'novo_lead', by: USER, automatico: false });
   });
 
   it('mantém travado quem pediu para parar, por motivo ou por contato', async () => {

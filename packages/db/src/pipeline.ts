@@ -75,7 +75,7 @@ export async function stepBack(db: Db, leadId: string, from: 'pagina' | 'video')
 const RESTORE_TO: Partial<Record<PipelineColumn, 'revisar' | 'completar' | 'pagina' | 'video'>> = { novo: 'revisar', qualificado: 'completar', pagina: 'pagina', video: 'video' };
 
 /** Descartado ou Não contatar marcado no painel → de volta ao quadro. `all` enxerga todos os workspaces, porque o bloqueio é global. Página e Vídeo pedem o mesmo que no caminho normal. */
-export async function restoreLead(db: Db, leadId: string, column: PipelineColumn, all: Db = db): Promise<PipelineResult> {
+export async function restoreLead(db: Db, leadId: string, column: PipelineColumn, all: Db = db, by: string | null = null): Promise<PipelineResult> {
   const to = RESTORE_TO[column];
   const lead = await getLead(db, leadId);
   if (!to || !lead || !['descartado', 'nao_contatar'].includes(lead.stage)) return stale();
@@ -86,7 +86,7 @@ export async function restoreLead(db: Db, leadId: string, column: PipelineColumn
   }
   if (to === 'video' && !lead.page_url) return { ok: false, error: 'Este lead ainda não tem página. Solte em Página.' };
   if (lead.stage === 'nao_contatar' && !(await unblockLead(all, lead))) return { ok: false, error: OPTED_OUT_LEAD };
-  await moveLead(db, lead, to, { exit_reason: null }, { restaurado: true });
+  await moveLead(db, lead, to, { exit_reason: null }, { restaurado: true }, { by, automatico: false });
   return { ok: true };
 }
 
