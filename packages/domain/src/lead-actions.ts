@@ -49,6 +49,11 @@ const LABELS: Record<string, string> = {
   erro_analise: 'Erro na análise',
   erro_pagina: 'Erro ao gerar a página',
   erro_video: 'Erro ao renderizar o vídeo',
+  retorno_marcado: 'Retorno marcado',
+  retorno_concluido: 'Retorno concluído',
+  email_devolvido: 'Email devolvido',
+  email_pediu_para_parar: 'Pediu por email para parar',
+  ligacao_pediu_para_parar: 'Pediu na ligação para parar',
 };
 
 export function describeEvent(event: { type: string; data?: unknown }): string {

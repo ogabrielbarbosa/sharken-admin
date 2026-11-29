@@ -121,4 +121,8 @@ export type Lead = {
   page_url: string | null;
   loom_url: string | null;
   stage_changed_at: string;
+  /** Retorno marcado (ligação, email ou ficha). Migração 0037. */
+  next_action_at?: string | null;
+  next_action_note?: string | null;
+  email_key?: string | null;
 };

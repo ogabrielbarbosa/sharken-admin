@@ -51,7 +51,7 @@ export function fakeDb(pg: PGlite): Db {
       }
       const params: unknown[] = [];
       const p = (v: unknown) => (params.push(v), `$${params.length}`);
-      const conds = s.filters.map(([c, k, v]) => (k === 'in' ? `${c} = any(${p(v)})` : k === 'is' ? `${c} is ${v === null ? 'null' : String(v)}` : k === 'isnot' ? `${c} is not ${v === null ? 'null' : String(v)}` : `${c} ${k} ${p(v)}`));
+      const conds = s.filters.map(([c, k, v]) => (k === 'in' ? `${c} = any(${p(v)})` : k === '@>' ? `${c} @> ${p(v)}::text[]` : k === 'is' ? `${c} is ${v === null ? 'null' : String(v)}` : k === 'isnot' ? `${c} is not ${v === null ? 'null' : String(v)}` : `${c} ${k} ${p(v)}`));
       for (const expr of s.ors) {
         // Só o formato `coluna.ilike.valor,coluna.ilike.valor` usado pela busca.
         conds.push('(' + expr.split(',').map((part) => {
@@ -92,6 +92,7 @@ export function fakeDb(pg: PGlite): Db {
       lte: filter('<='),
       gte: filter('>='),
       in: filter('in'),
+      contains: filter('@>'),
       is: filter('is'),
       not: (c: string, op: string, v: unknown) => (s.filters.push([c, op === 'is' ? 'isnot' : op, v]), b),
       or: (expr: string) => (s.ors.push(expr), b),

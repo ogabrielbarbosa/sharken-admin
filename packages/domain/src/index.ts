@@ -45,3 +45,4 @@ export * from './quick-replies';
 export * from './profile';
 export * from './apify-costs';
 export * from './lead-edit';
+export * from './email';

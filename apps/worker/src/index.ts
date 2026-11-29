@@ -1,12 +1,14 @@
 import './env';
 import { getEnv } from '@lps/config';
 import { claimNextJob, completeJob, createAdminClient, failJob, retryJob, scopeDb, type Job } from '@lps/db';
-import { pollPendingRuns, shouldPollRuns, syncSearchProgress } from '@lps/integrations';
+import { pollPendingRuns, shouldPollRuns, syncAllMailboxes, syncSearchProgress } from '@lps/integrations';
 import { closeBrowser } from './browser';
 import { handlers, JobFailure, Reschedule } from './jobs';
 
 const POLL_MS = 5_000;
 const RUNS_POLL_MS = 10_000;
+// Email: lê as caixas conectadas (Entrada e Enviados) a cada 2 minutos.
+const EMAIL_SYNC_MS = 120_000;
 const MAX_ATTEMPTS = 3;
 
 async function runJob(job: Job) {
@@ -41,6 +43,8 @@ async function loop() {
   const db = createAdminClient();
   const pollRuns = shouldPollRuns(getEnv());
   let lastRunsPoll = 0;
+  let lastEmailSync = 0;
+  let syncingEmail = false;
   console.log('Worker iniciado. Aguardando tarefas…');
   if (pollRuns) console.log('Sem endereço público: o worker vai buscar o resultado do Apify a cada 10 s.');
   while (running) {
@@ -53,6 +57,14 @@ async function loop() {
       } catch (err) {
         console.error(`[apify] ${(err as Error).message}`);
       }
+    }
+    if (!syncingEmail && Date.now() - lastEmailSync > EMAIL_SYNC_MS) {
+      lastEmailSync = Date.now();
+      syncingEmail = true;
+      // Sem await: a leitura do email não segura a fila de tarefas. Uma leitura por vez.
+      void syncAllMailboxes()
+        .catch((err) => console.error(`[email] ${(err as Error).message}`))
+        .finally(() => { syncingEmail = false; });
     }
     try {
       const job = await claimNextJob(db);

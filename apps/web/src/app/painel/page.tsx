@@ -1,6 +1,6 @@
-import { countBoxes, listBatches, listCharges, listEventsSince, listOverviewLeads, rowsFromEvents } from '@lps/db';
+import { countBoxes, listBatches, listCharges, listDueActions, listEventsSince, listOverviewLeads, listRecentReplies, rowsFromEvents } from '@lps/db';
 import { batchName, buildPendencies, formatBRL, pendencyHref, summarizeCharges, summarizeResults, type Summary } from '@lps/domain';
-import { ArrowRight, BadgeDollarSign, Eye, Hourglass, MessageSquareReply, Send, Trophy, type LucideIcon } from 'lucide-react';
+import { AlarmClock, AlertTriangle, ArrowRight, BadgeDollarSign, Eye, Hourglass, Mail, MessageSquareReply, Send, Trophy, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { Topbar } from '@/components/layout/topbar';
 import { DailyBars, Donut, Funnel } from '@/components/overview/charts';
@@ -53,7 +53,11 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const since = new Date(startOfTodayBrazil(now).getTime() - (period - 1) * DAY);
   const previousSince = new Date(since.getTime() - period * DAY);
 
-  const [batches, allLeads, allEvents, charges, boxes] = await Promise.all([listBatches(db), listOverviewLeads(db), listEventsSince(db, previousSince), listCharges(db), countBoxes(db)]);
+  const endOfToday = new Date(startOfTodayBrazil(now).getTime() + DAY);
+  const [batches, allLeads, allEvents, charges, boxes, due, replies] = await Promise.all([
+    listBatches(db), listOverviewLeads(db), listEventsSince(db, previousSince), listCharges(db), countBoxes(db),
+    listDueActions(db, endOfToday), listRecentReplies(db, new Date(now.getTime() - 7 * DAY)),
+  ]);
   const leads = batch ? allLeads.filter((l) => l.batch_id === batch) : allLeads;
   const leadIds = new Set(leads.map((l) => l.id));
   const events = allEvents.filter((e) => leadIds.has(e.lead_id));
@@ -114,6 +118,50 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
             </ul>
           )}
         </Card>
+
+        <div className="grid gap-4 xl:grid-cols-2">
+          <Card className="p-5">
+            <h2 className="flex items-center gap-2 font-medium"><AlarmClock className="size-4 text-muted-foreground" />Retornos de hoje</h2>
+            <p className="mb-3 text-sm text-muted-foreground">Leads com retorno marcado para hoje ou atrasado, de ligações, emails ou da ficha.</p>
+            {due.length === 0 ? <p className="text-sm text-muted-foreground">Nenhum retorno para hoje.</p> : (
+              <ul className="divide-y divide-border">
+                {due.map((l) => {
+                  const late = new Date(l.next_action_at!).getTime() < now.getTime();
+                  return (
+                    <li key={l.id}>
+                      <Link href={`/painel/leads/${l.id}`} className="flex items-center justify-between gap-3 py-2 text-sm hover:text-brand-soft">
+                        <span className="min-w-0">
+                          <span className="block truncate font-medium">{l.name}</span>
+                          {l.next_action_note && <span className="block truncate text-xs text-muted-foreground">{l.next_action_note}</span>}
+                        </span>
+                        <span className={`shrink-0 text-xs tabular-nums ${late ? 'text-warning' : 'text-muted-foreground'}`}>{new Date(l.next_action_at!).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+          <Card className="p-5">
+            <h2 className="flex items-center gap-2 font-medium"><Mail className="size-4 text-muted-foreground" />Respostas por email</h2>
+            <p className="mb-3 text-sm text-muted-foreground">Emails recebidos de leads nos últimos 7 dias.</p>
+            {replies.length === 0 ? <p className="text-sm text-muted-foreground">Nenhuma resposta por email.</p> : (
+              <ul className="divide-y divide-border">
+                {replies.map((r) => (
+                  <li key={r.id}>
+                    <Link href={`/painel/leads/${r.lead_id}`} className="flex items-center justify-between gap-3 py-2 text-sm hover:text-brand-soft">
+                      <span className="min-w-0">
+                        <span className="flex items-center gap-1.5 truncate font-medium">{r.stop_hint && <AlertTriangle className="size-3.5 shrink-0 text-warning" />}{r.leads?.name ?? 'Lead'}</span>
+                        <span className="block truncate text-xs text-muted-foreground">{r.subject || r.summary}</span>
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{new Date(r.at).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' })}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
 
         <div className="grid gap-4 xl:grid-cols-[2fr_1fr]">
           <Card className="p-5">

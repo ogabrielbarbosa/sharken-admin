@@ -93,8 +93,11 @@ export async function restoreLead(db: Db, leadId: string, column: PipelineColumn
 async function unblockLead(all: Db, lead: Lead): Promise<boolean> {
   const phones = lead.phone_e164 ? phoneMatchCandidates(lead.phone_e164) : [];
   const handle = instagramHandle(lead.instagram_url);
-  const keys: ['phone_e164' | 'place_id' | 'instagram_handle', string[]][] = [
-    ['phone_e164', phones], ['place_id', lead.place_id ? [lead.place_id] : []], ['instagram_handle', handle ? [handle] : []],
+  const email = lead.email?.trim().toLowerCase();
+  // Coluna em do_not_contact, coluna em leads e os valores.
+  const keys: ['phone_e164' | 'place_id' | 'instagram_handle' | 'email', string, string[]][] = [
+    ['phone_e164', 'phone_e164', phones], ['place_id', 'place_id', lead.place_id ? [lead.place_id] : []], ['instagram_handle', 'instagram_handle', handle ? [handle] : []],
+    ['email', 'email_key', email ? [email] : []],
   ];
   const check = async <T>(q: PromiseLike<{ data: unknown; error: { message: string } | null }>): Promise<T[]> => {
     const { data, error } = await q;
@@ -102,12 +105,12 @@ async function unblockLead(all: Db, lead: Lead): Promise<boolean> {
     return (data ?? []) as T[];
   };
   const blocks: string[] = [];
-  for (const [column, values] of keys) {
+  for (const [column, leadColumn, values] of keys) {
     if (!values.length) continue;
     const rows = await check<{ id: string; reason: string | null }>(all.from('do_not_contact').select('id, reason').in(column, values));
     if (rows.some((r) => r.reason === OPT_OUT_REASON)) return false;
     blocks.push(...rows.map((r) => r.id));
-    const others = await check(all.from('leads').select('id').in(column, values).eq('stage', 'nao_contatar').neq('id', lead.id));
+    const others = await check(all.from('leads').select('id').in(leadColumn, values).eq('stage', 'nao_contatar').neq('id', lead.id));
     if (others.length) return false;
   }
   if ((await check(all.from('contacts').select('id').eq('lead_id', lead.id).eq('status', 'nao_contatar'))).length) return false;

@@ -1,7 +1,7 @@
 import { getEnv } from '@lps/config';
-import { createAdminClient, getWorkspaceApify, getWorkspaceBilling, listCatalog, listProfiles, listQuickReplies, pendingInvites, scopeDb, type Workspace } from '@lps/db';
+import { createAdminClient, getWorkspaceApify, getWorkspaceBilling, getWorkspaceEmail, listCatalog, listProfiles, listQuickReplies, pendingInvites, scopeDb, type Workspace } from '@lps/db';
 import { CYCLES, formatBRL, QUICK_REPLY_VARIABLES, maskApiKey, maskApifyToken } from '@lps/domain';
-import { Archive, ArchiveRestore, Building2, Radar, ChartColumn, Check, Clock, CreditCard, LogIn, MessageSquareText, Package, Plug, Plus, Trash2, Unplug, UserPlus, Users, X } from 'lucide-react';
+import { Archive, ArchiveRestore, AtSign, Building2, Radar, ChartColumn, Check, Clock, CreditCard, LogIn, MessageSquareText, Package, Plug, Plus, Trash2, Unplug, UserPlus, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { WhatsAppConnection, whatsappIntro } from '@/components/connections/whatsapp-connection';
@@ -12,15 +12,16 @@ import { Topbar } from '@/components/layout/topbar';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import { Badge, Button, Card, Field, Input, Select } from '@/components/ui';
 import { CopyButton } from '@/components/ui/copy-button';
+import { zohoCredentials } from '@lps/integrations';
 import { getSession, workspaceProfile } from '@/lib/auth';
-import { formatDate } from '@/lib/lead-labels';
+import { formatDate, formatDateTime } from '@/lib/lead-labels';
 import { listMcpConnections, mcpEndpoint } from '@/lib/mcp/connections';
 import {
-  addMemberAction, cancelInviteAction, createWorkspaceAction, removeApifyAction, removeBillingAction, removeMemberAction, revokeMcpConnectionAction, saveApifyAction, saveBillingAction,
+  addMemberAction, cancelInviteAction, createWorkspaceAction, removeApifyAction, removeEmailAction, removeBillingAction, removeMemberAction, revokeMcpConnectionAction, saveApifyAction, saveBillingAction,
   saveCatalogItemAction, saveWorkspaceAction, switchWorkspaceAction, toggleCatalogItemAction,
 } from './actions';
 
-type Tab = 'workspace' | 'membros' | 'whatsapp' | 'pagamentos' | 'apify' | 'custos' | 'servicos' | 'mensagens' | 'mcp' | 'workspaces';
+type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'custos' | 'servicos' | 'mensagens' | 'mcp' | 'workspaces';
 const ROLE = { owner: 'Dono', member: 'Membro' } as const;
 const HERE = '/painel/configuracoes';
 
@@ -65,6 +66,7 @@ export default async function ConfiguracoesPage({ searchParams }: { searchParams
     { key: 'workspace', label: 'Workspace', icon: Building2 },
     { key: 'membros', label: 'Membros', icon: Users },
     { key: 'whatsapp', label: 'WhatsApp', icon: WhatsAppIcon },
+    { key: 'email', label: 'Email', icon: AtSign },
     { key: 'mensagens', label: 'Mensagens rápidas', icon: MessageSquareText },
     { key: 'servicos', label: 'Serviços', icon: Package },
     { key: 'pagamentos', label: 'Pagamentos', icon: CreditCard },
@@ -137,6 +139,8 @@ export default async function ConfiguracoesPage({ searchParams }: { searchParams
           {tab === 'servicos' && <CatalogTab workspaceId={workspace.id} canEdit={canEdit} />}
 
           {tab === 'pagamentos' && <BillingTab workspaceId={workspace.id} canEdit={canEdit} />}
+
+          {tab === 'email' && <EmailTab workspaceId={workspace.id} canEdit={canEdit} configured={!!zohoCredentials()} />}
 
           {tab === 'apify' && <ApifyTab workspaceId={workspace.id} canEdit={canEdit} />}
 
@@ -309,6 +313,50 @@ async function BillingTab({ workspaceId, canEdit }: { workspaceId: string; canEd
           </Section>
         </form>
       )}
+    </>
+  );
+}
+
+async function EmailTab({ workspaceId, canEdit, configured }: { workspaceId: string; canEdit: boolean; configured: boolean }) {
+  const email = await getWorkspaceEmail(createAdminClient(), workspaceId);
+  return (
+    <>
+      <Section title="Email" description="A caixa do Zoho Mail deste workspace. Os emails trocados com leads (pelo painel ou direto no Zoho) aparecem na ficha de cada um, junto das ligações e do WhatsApp.">
+        {email ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="grid size-8 shrink-0 place-items-center rounded-md bg-success/15 text-success"><Check className="size-4" /></span>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-medium">{email.email_address}</p>
+                <p className="text-xs text-muted-foreground">Zoho Mail · conectado em {formatDate(email.updated_at)}{email.synced_at ? ` · lido pela última vez em ${formatDateTime(email.synced_at)}` : ' · primeira leitura em andamento'}</p>
+              </div>
+              {canEdit && (
+                <form action={removeEmailAction}>
+                  <Button type="submit" variant="ghost">Desconectar</Button>
+                </form>
+              )}
+            </div>
+            {email.sync_error && <p className="rounded-md bg-warning-subtle px-3 py-2 text-sm text-warning">A última leitura falhou: {email.sync_error}</p>}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">Ainda não conectado. Sem ele, a ficha do lead registra ligações e mostra o WhatsApp, mas não envia nem acompanha email.</p>
+        )}
+        {canEdit && configured && (
+          <div className="mt-4">
+            <a href="/api/oauth/zoho/start" className="inline-flex h-9 items-center gap-2 rounded-md border border-border px-3 text-sm font-medium hover:bg-accent">{email ? 'Reconectar ou trocar a conta' : 'Conectar o Zoho Mail'}</a>
+          </div>
+        )}
+        {!configured && <p className="mt-4 text-xs text-warning">Falta configurar o app do Zoho no servidor (ZOHO_CLIENT_ID e ZOHO_CLIENT_SECRET).</p>}
+      </Section>
+      <Section title="Como funciona">
+        <ul className="list-disc space-y-1.5 pl-4 text-sm text-muted-foreground">
+          <li>Cada email sai de um clique na ficha do lead, um por vez. O Zoho proíbe envio automático e em massa e limita os envios por hora conforme a reputação da caixa.</li>
+          <li>A cada 2 minutos o sistema lê Entrada e Enviados e guarda só os emails de quem é lead (pelo e-mail da ficha ou pela conversa). O resto da caixa não é importado.</li>
+          <li>Na primeira leitura entram os últimos 30 dias.</li>
+          <li>Os links dos emails enviados pelo painel podem passar pelo Sharken para contar cliques. Cliques no primeiro minuto e de filtros antivírus não contam.</li>
+          <li>Devolução (endereço que não existe) marca o email como devolvido. Resposta parecida com pedido para parar aparece com aviso na ficha.</li>
+        </ul>
+      </Section>
     </>
   );
 }

@@ -2,12 +2,14 @@ import { instagramHandle, type Lead } from '@lps/domain';
 import type { Db } from './client';
 
 /** Bloqueio e último contato valem por telefone: duas unidades iguais contam como uma. */
-export async function getContactContext(db: Db, lead: Pick<Lead, 'id' | 'phone_e164' | 'place_id'> & { instagram_url?: string | null }) {
+export async function getContactContext(db: Db, lead: Pick<Lead, 'id' | 'phone_e164' | 'place_id'> & { instagram_url?: string | null; email?: string | null }) {
   const filters: string[] = [];
   if (lead.place_id) filters.push(`place_id.eq.${lead.place_id}`);
   if (lead.phone_e164) filters.push(`phone_e164.eq.${lead.phone_e164}`);
   const handle = instagramHandle(lead.instagram_url);
   if (handle) filters.push(`instagram_handle.eq.${handle}`);
+  const email = lead.email?.trim().toLowerCase();
+  if (email && /^[^\s,()]+@[^\s,()]+$/.test(email)) filters.push(`email.eq.${email}`);
   const { data: blocks } = filters.length ? await db.from('do_not_contact').select('id').or(filters.join(',')).limit(1) : { data: [] };
 
   let lastContactAt: Date | null = null;
@@ -26,7 +28,12 @@ export async function getContactContext(db: Db, lead: Pick<Lead, 'id' | 'phone_e
   return { blocked: !!blocks?.length, lastContactAt };
 }
 
-export async function addToDoNotContact(db: Db, entry: { phone_e164: string | null; place_id: string | null; instagram_url?: string | null; reason: string }) {
+export async function addToDoNotContact(db: Db, entry: { phone_e164: string | null; place_id: string | null; instagram_url?: string | null; email?: string | null; reason: string }) {
+  const email = entry.email?.trim().toLowerCase();
+  if (email) {
+    const { error } = await db.from('do_not_contact').upsert({ email, reason: entry.reason }, { onConflict: 'email', ignoreDuplicates: true });
+    if (error) throw new Error(error.message);
+  }
   if (entry.place_id) {
     const { error } = await db.from('do_not_contact').upsert(
       { place_id: entry.place_id, reason: entry.reason },

@@ -1,9 +1,9 @@
 'use server';
 
 import { DEFAULT_QUICK_REPLIES } from '@lps/config';
-import { avatarPathOf, removeAvatar, saveProfile, uploadAvatar, addDefaultQuickReplies, createQuickReply, deleteQuickReply, reorderQuickReplies, updateQuickReply, createAdminClient, createCatalogItem, deleteWorkspaceApify, deleteWorkspaceBilling, getWorkspaceBilling, inviteToWorkspace, saveWorkspaceApify, saveWorkspaceBilling, scopeDb, slugify, updateCatalogItem } from '@lps/db';
+import { avatarPathOf, removeAvatar, saveProfile, uploadAvatar, addDefaultQuickReplies, createQuickReply, deleteQuickReply, reorderQuickReplies, updateQuickReply, createAdminClient, createCatalogItem, deleteWorkspaceApify, deleteWorkspaceEmail, getWorkspaceEmail, deleteWorkspaceBilling, getWorkspaceBilling, inviteToWorkspace, saveWorkspaceApify, saveWorkspaceBilling, scopeDb, slugify, updateCatalogItem } from '@lps/db';
 import { abacateKeyMode, AVATAR_MAX_BYTES, parseProfileName, parseApifyToken, parseQuickReply, type QuickReplyFields, parseBRLToCents, CYCLES, type Cycle } from '@lps/domain';
-import { abacatePay, apifyAccount } from '@lps/integrations';
+import { abacatePay, apifyAccount, revokeZohoToken } from '@lps/integrations';
 import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
@@ -14,7 +14,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { abacateWebhookUrl } from '@/lib/billing';
 
 const HERE = '/painel/configuracoes';
-type Tab = 'workspace' | 'membros' | 'whatsapp' | 'pagamentos' | 'apify' | 'servicos' | 'mensagens' | 'mcp' | 'workspaces';
+type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'servicos' | 'mensagens' | 'mcp' | 'workspaces';
 const back = (aba: Tab, msg: { erro?: string; ok?: string }): never =>
   redirect(`${HERE}?${new URLSearchParams({ aba, ...(msg.erro ? { erro: msg.erro } : {}), ...(msg.ok ? { ok: msg.ok } : {}) })}`);
 
@@ -213,6 +213,17 @@ export async function removeApifyAction() {
   await deleteWorkspaceApify(createAdminClient(), workspace.id);
   revalidatePath(HERE);
   back('apify', { ok: 'Apify desconectado. Batches novos ficam bloqueados até conectar de novo.' });
+}
+
+/** Desconecta a caixa de email: revoga o acesso no Zoho e apaga os tokens. Os emails já lidos ficam nas fichas. */
+export async function removeEmailAction() {
+  const { workspace } = await requireOwner('email');
+  const db = createAdminClient();
+  const current = await getWorkspaceEmail(db, workspace.id);
+  if (current) await revokeZohoToken(current);
+  await deleteWorkspaceEmail(db, workspace.id);
+  revalidatePath(HERE);
+  back('email', { ok: 'Email desconectado. Os emails já lidos continuam nas fichas dos leads.' });
 }
 
 function catalogFields(formData: FormData) {

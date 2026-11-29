@@ -86,6 +86,16 @@ as imagens dos qualificados e a leitura de link do Instagram usam o token do wor
 para conectar; com o crédito do mês esgotado, o batch mostra "Acabou o crédito do Apify deste mês". A conta gratuita
 traz US$ 5 por mês (uns 7 batches de 50 lugares).
 
+## Email (Zoho Mail)
+
+Um app OAuth do Sharken no Zoho serve todos os workspaces; cada workspace conecta a própria caixa em Configurações › Email.
+
+1. Em https://api-console.zoho.com, **Add Client › Server-based Applications**: nome Sharken, homepage `https://admin.sharkenapps.com`, redirect `https://admin.sharkenapps.com/api/oauth/zoho/callback` (para testar no Mac, acrescente `http://localhost:3010/api/oauth/zoho/callback`).
+2. Copie Client ID e Client Secret para `ZOHO_CLIENT_ID` e `ZOHO_CLIENT_SECRET` no `.env` e rode `pnpm env:sync` (a Vercel envia e o worker lê).
+3. Em Configurações › Email, **Conectar o Zoho Mail** e autorize. Escopos: `ZohoMail.messages.ALL`, `ZohoMail.accounts.READ`, `ZohoMail.folders.READ`.
+
+O worker lê Entrada e Enviados a cada 2 minutos (na primeira vez, os últimos 30 dias) e guarda só os emails de leads. Erro de leitura aparece em Configurações › Email. Desconectar revoga o acesso no Zoho.
+
 ## Imagens do Instagram (Cloudflare R2)
 
 Quando um lead vira Qualificado, `moveLead` coloca na fila o job `instagram_media`. O worker busca o perfil no

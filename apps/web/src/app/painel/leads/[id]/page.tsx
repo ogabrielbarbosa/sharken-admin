@@ -1,13 +1,19 @@
-import { batchIdsOfLead, clientsByLead, getContactByLead, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, NO_BATCH, REFRESH_LEAD_JOB } from '@lps/db';
-import { availableActions, columnOf, describeEvent, formatPhone, instagramHandle, PIPELINE_COLUMNS } from '@lps/domain';
+import {
+  batchIdsOfLead, clientsByLead, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
+  listLeadEmails, listLeadWhatsApp, messagePreview, NO_BATCH, REFRESH_LEAD_JOB, workspaceEmailAddress,
+} from '@lps/db';
+import { availableActions, CALL_OUTCOMES, columnOf, describeEvent, formatDuration, formatPhone, instagramHandle, PIPELINE_COLUMNS } from '@lps/domain';
 import { workspaceHasApify } from '@lps/integrations';
-import { AtSign, Briefcase, Building2, Check, FileText, FolderSearch, Globe, LayoutDashboard, Loader2, Mail, MapPin, MessageCircle, PanelTop, Smartphone, Star, Store, Trash2, Video, X } from 'lucide-react';
+import { AlarmClock, AtSign, Briefcase, Building2, Check, FileText, FolderSearch, Globe, LayoutDashboard, Loader2, Mail, MapPin, MessageCircle, PanelTop, Phone, Smartphone, Star, Store, Trash2, Video, X } from 'lucide-react';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Avatar } from '@/components/crm/avatar';
 import { Topbar } from '@/components/layout/topbar';
+import { CallDrawer, NextActionDrawer } from '@/components/leads/call-drawer';
+import { EmailComposer } from '@/components/leads/email-composer';
 import { EnrichmentInfo } from '@/components/leads/enrichment-info';
+import { LeadTimeline, type TimelineItem } from '@/components/leads/lead-timeline';
 import { BlockLeadButton, InlineEdit, LeadBatchField, LinkSquare } from '@/components/leads/editable';
 import { InstagramCard } from '@/components/leads/instagram-card';
 import { NoteField } from '@/components/leads/note-field';
@@ -16,7 +22,9 @@ import { Badge, Button, Card, LinkButton } from '@/components/ui';
 import { AutoRefresh } from '@/components/ui/auto-refresh';
 import { discardLeadAction } from '@/lib/common-lead-actions';
 import { listMembers } from '@/lib/members';
-import { authedDb, getSession } from '@/lib/auth';
+import { startOfTodayBrazil } from '@/lib/dates';
+import { clearNextActionAction } from './actions';
+import { authedDb, getSession, workspaceProfile } from '@/lib/auth';
 import { batchLabel } from '@/lib/batch-context';
 import { STATUS_LABEL } from '@/lib/crm';
 import { flowLabel, formatDateTime, instagramLabel, siteLabel } from '@/lib/lead-labels';
@@ -44,14 +52,14 @@ function Stat({ label, value, sub }: { label: string; value: ReactNode; sub?: st
 }
 
 /** Ficha do lead: identificação e atalhos no topo, análise e imagens à esquerda, dados e histórico à direita. */
-export default async function LeadPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string }> }) {
+export default async function LeadPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ aviso?: string; acao?: string; responder?: string }> }) {
   const { id } = await params;
-  const { aviso } = await searchParams;
+  const { aviso, acao, responder } = await searchParams;
   const db = await authedDb();
   const lead = await getLead(db, id);
   if (!lead) notFound();
   const { workspace } = await getSession();
-  const [batches, batchIds, events, clients, contact, job, refreshJob, apify, members] = await Promise.all([
+  const [batches, batchIds, events, clients, contact, job, refreshJob, apify, members, emails, calls, whatsapp, mailbox] = await Promise.all([
     listBatches(db),
     batchIdsOfLead(db, id),
     listEvents(db, id),
@@ -61,10 +69,30 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
     lastLeadJob(db, REFRESH_LEAD_JOB, id),
     workspaceHasApify(workspace.id),
     listMembers(workspace.id),
+    listLeadEmails(db, id),
+    listLeadCalls(db, id),
+    listLeadWhatsApp(db, id),
+    workspaceEmailAddress(createAdminClient(), workspace.id),
   ]);
   const option = (b: (typeof batches)[number]) => ({ value: b.id, label: batchLabel(b) });
   const reading = lead.stage === 'analisando' || refreshJob?.status === 'pendente' || refreshJob?.status === 'executando';
-  const author = (data: unknown) => members.find((m) => m.id === (data as { por?: string } | null)?.por)?.name;
+  const memberName = (userId: string | null | undefined) => (userId ? members.find((m) => m.id === userId)?.name ?? null : null);
+  const author = (data: unknown) => memberName((data as { por?: string } | null)?.por);
+  const timeline: TimelineItem[] = [
+    ...events.map((e): TimelineItem => ({ kind: 'event', id: e.id, at: e.created_at, text: describeEvent(e), by: author(e.data) })),
+    ...calls.map((c): TimelineItem => ({ kind: 'call', id: c.id, at: c.at, direction: c.direction, outcome: CALL_OUTCOMES[c.outcome], duration: formatDuration(c.duration_seconds), note: c.note, by: memberName(c.by_id) })),
+    ...emails.map((e): TimelineItem => ({
+      kind: 'email', id: e.id, at: e.at, direction: e.direction, status: e.status, subject: e.subject, summary: e.summary, from: e.from_address, to: e.to_addresses,
+      html: e.body_html, error: e.error, via: e.sent_from === 'zoho' ? 'pelo Zoho' : null, by: memberName(e.sent_by), stopHint: e.stop_hint,
+      tracked: e.tracked, clicks: e.click_count, firstClickAt: e.first_clicked_at, canReply: !!mailbox && e.direction === 'entrada' && !!e.external_id,
+    })),
+    ...whatsapp.map((m): TimelineItem => ({ kind: 'whatsapp', id: m.id, at: m.at, direction: m.direction, text: messagePreview(m as Parameters<typeof messagePreview>[0]) || '(mensagem)', by: memberName(m.sent_by), href: `/painel/crm?contato=${m.contact_id}` })),
+  ].sort((a, b) => b.at.localeCompare(a.at));
+  const here = `/painel/leads/${id}`;
+  const replyTo = acao === 'email' && responder ? await getEmail(db, responder) : null;
+  const sentToday = acao === 'email' ? await countPanelEmailsSince(db, startOfTodayBrazil()) : 0;
+  const nextAt = lead.next_action_at ? new Date(lead.next_action_at) : null;
+  const overdue = !!nextAt && nextAt.getTime() < Date.now();
   const actions = availableActions(lead);
   const clientId = clients.get(id);
   const flow = flowLabel(lead);
@@ -122,6 +150,8 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
               <LinkSquare leadId={id} field="maps_url" label="Google Meu Negócio" href={mapsHref} text={lead.maps_url ?? null} icon={<MapPin />} placeholder="https://maps.app.goo.gl/…" hint="Ao salvar, o sistema puxa os dados do Google." />
               <LinkSquare leadId={id} field="website_url" label="Site" href={siteHref} text={lead.website_url} icon={<Globe />} placeholder="clinica.com.br" hint="Ao salvar, o sistema lê o site de novo." />
             </span>
+            <LinkButton href={`${here}?acao=ligacao`} variant="outline" className="h-9"><Phone />Ligação</LinkButton>
+            <LinkButton href={`${here}?acao=email`} variant="outline" className="h-9"><Mail />Email</LinkButton>
             <LinkButton href={boardHref} variant="outline" className="h-9"><LayoutDashboard />Abrir no quadro</LinkButton>
             {crmHref && <LinkButton href={crmHref} className="h-9"><MessageCircle />Abrir no CRM</LinkButton>}
           </div>
@@ -140,6 +170,13 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
 
         <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
           <div className="min-w-0 space-y-4">
+            <Card className="p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-medium">Atividades</h2>
+                {!mailbox && <Link href="/painel/configuracoes?aba=email" className="text-xs text-muted-foreground hover:text-foreground">Conectar email para ver os emails aqui</Link>}
+              </div>
+              <LeadTimeline items={timeline} leadId={id} />
+            </Card>
             <Card className="space-y-4 p-5">
               <h2 className="font-medium">Análise</h2>
               <p className="max-w-prose text-sm leading-relaxed text-muted-foreground">{lead.summary ?? 'Sem resumo da análise.'}</p>
@@ -178,6 +215,24 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
 
           <aside className="min-w-0 space-y-4">
             <Card className="p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 font-medium"><AlarmClock className="size-4 text-muted-foreground" />Retorno</h2>
+                <Link href={`${here}?acao=retorno`} scroll={false} className="text-xs text-muted-foreground hover:text-foreground">{nextAt ? 'Alterar' : 'Marcar'}</Link>
+              </div>
+              {nextAt ? (
+                <div className="mt-2 flex items-start justify-between gap-3">
+                  <div className="min-w-0 text-sm">
+                    <p className={overdue ? 'font-medium text-warning' : 'font-medium'}>{formatDateTime(nextAt.toISOString())}{overdue && ' · atrasado'}</p>
+                    {lead.next_action_note && <p className="text-muted-foreground">{lead.next_action_note}</p>}
+                  </div>
+                  <form action={clearNextActionAction}>
+                    <input type="hidden" name="leadId" value={id} />
+                    <Button type="submit" variant="outline" className="h-8 px-2.5 text-xs"><Check />Feito</Button>
+                  </form>
+                </div>
+              ) : <p className="mt-2 text-sm text-muted-foreground">Nenhum retorno marcado.</p>}
+            </Card>
+            <Card className="p-5">
               <h2 className="mb-1 font-medium">Dados do negócio</h2>
               <dl className="divide-y divide-border">
                 <Datum icon={<Smartphone />} label="Celular"><InlineEdit leadId={id} field="phone" value={phone} label="Celular" /></Datum>
@@ -197,22 +252,22 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
               <h2 className="mb-3 font-medium">Contatos e dono</h2>
               {lead.enrichment ? <EnrichmentInfo lead={lead} title={false} /> : <p className="text-sm text-muted-foreground">Ainda não pesquisado.</p>}
             </Card>
-            <Card className="p-5">
-              <h2 className="mb-3 font-medium">Histórico</h2>
-              <ol className="relative max-h-72 space-y-3 overflow-y-auto pr-1 [scrollbar-color:#ffffff26_transparent] [scrollbar-width:thin]">
-                {events.map((e, i) => (
-                  <li key={e.id} className="relative flex justify-between gap-3 pl-5 text-sm">
-                    <span aria-hidden className={`absolute top-1.5 left-0 size-[7px] rounded-full ${i === 0 ? 'bg-brand-bright shadow-[0_0_8px_#1f88c0]' : 'bg-zinc-600'}`} />
-                    <span className="min-w-0 [overflow-wrap:anywhere]">{describeEvent(e)}{author(e.data) && <span className="block text-xs text-muted-foreground">{author(e.data)}</span>}</span>
-                    <span className="shrink-0 text-xs text-muted-foreground">{formatDateTime(e.created_at)}</span>
-                  </li>
-                ))}
-                {events.length === 0 && <li className="text-sm text-muted-foreground">Sem eventos ainda.</li>}
-              </ol>
-            </Card>
           </aside>
         </div>
       </main>
+      {acao === 'email' && (
+        <EmailComposer
+          lead={lead}
+          closeHref={here}
+          from={mailbox}
+          signer={workspaceProfile(workspace).signer}
+          sentToday={sentToday}
+          alreadyEmailed={emails.some((e) => e.direction === 'saida' && e.status === 'enviado')}
+          replyTo={replyTo && replyTo.lead_id === id ? { id: replyTo.id, subject: replyTo.subject, from: replyTo.from_address, summary: replyTo.summary } : null}
+        />
+      )}
+      {acao === 'ligacao' && <CallDrawer leadId={id} closeHref={here} phone={lead.phone_e164} phoneLabel={phone} hasNextAction={!!nextAt} />}
+      {acao === 'retorno' && <NextActionDrawer leadId={id} closeHref={here} />}
     </>
   );
 }
