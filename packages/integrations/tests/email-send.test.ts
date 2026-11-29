@@ -45,6 +45,14 @@ describe('envio de email pelo painel', () => {
     expect(calls.at(-1)!.html).toContain('href="https://pages.test/abc"');
   });
 
+  it('link do material (/api/m/) não passa de novo pelo rastreio do email', async () => {
+    const material = 'https://admin.test/api/m/11111111-1111-4111-8111-111111111111';
+    const out = await sendLeadEmail(db, ws, input({ body: `Página: ${material}` }), deps());
+    const { rows } = await pg.query(`select 1 from email_links where email_id = $1`, [out.id]);
+    expect(rows).toHaveLength(0);
+    expect(calls.at(-1)!.html).toContain(`href="${material}"`);
+  });
+
   it('responde pelo email recebido', async () => {
     const { rows } = await pg.query<{ id: string }>(
       `insert into emails (workspace_id, lead_id, direction, status, from_address, subject, external_id, thread_id) values ($1, $2, 'entrada', 'recebido', 'contato@padariax.com.br', 'Re: Uma página', 'in-1', 'th-9') returning id`, [ws, lead.id]);

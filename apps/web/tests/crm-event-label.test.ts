@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chatLogLabel, eventLabel } from '@/lib/crm';
+import { chatLogLabel, eventLabel, materialIdsIn, stageLogLabel } from '@/lib/crm';
 
 const label = (type: string, data = {}) => eventLabel({ type, data });
 
@@ -38,6 +38,7 @@ const EMITTED: [string, Record<string, unknown>?][] = [
   ['contrato_criado'], ['contrato_assinado'], ['pagamento_recebido'],
   ['etapa_analisando'], ['etapa_revisar'], ['etapa_completar'], ['etapa_gerando_material'], ['etapa_revisar_material'], ['etapa_crm'],
   ['etapa_vendido'], ['etapa_descartado'], ['etapa_sem_interesse'], ['etapa_nao_contatar'],
+  ['pipeline_etapa', { from: 'novo_lead', to: 'tentando_contato' }], ['material_aberto', { kind: 'pagina' }],
 ];
 
 it('todo evento gravado tem rótulo ou está em HIDDEN_EVENTS (e nunca os dois)', () => {
@@ -60,4 +61,19 @@ it('logs da conversa dizem quem mudou, de qual valor para qual', () => {
   expect(chatLogLabel({ field: 'estado', from: 'pendente', to: 'aberto' }, 'g', name)).toBe('Gabriel abriu o atendimento (de Pendente para Aberto)');
   expect(chatLogLabel({ field: 'estado', from: 'fechado', to: 'pendente' }, null, name)).toBe('Sistema marcou o atendimento como pendente (de Fechado para Pendente)');
   expect(chatLogLabel({ field: 'status', from: 'novo', to: 'contatado' }, 'g', name)).toBe('Gabriel alterou o status de Novo para Contatado');
+});
+
+it('etapa da Comercial e material no histórico e nos logs da conversa', () => {
+  const name = (id: string) => ({ g: 'Gabriel' })[id] ?? id;
+  expect(label('pipeline_etapa', { from: 'em_conversa', to: 'material_enviado' })).toBe('Etapa: Material enviado');
+  expect(label('material_aberto', { kind: 'video' })).toBe('Abriu o vídeo do material');
+  expect(stageLogLabel({ from: 'em_conversa', to: 'negociacao', by: 'g' }, name)).toBe('Gabriel alterou a etapa de Em conversa para Negociação');
+  expect(stageLogLabel({ from: 'novo_lead', to: 'tentando_contato', by: null, automatico: true }, name)).toBe('Sistema alterou a etapa de Novo lead para Tentando contato');
+  expect(stageLogLabel({ from: null, to: 'novo_lead', by: null }, name)).toBe('Sistema colocou o lead em Novo lead');
+});
+
+it('materialIdsIn fica só com os links que seguem no texto', () => {
+  const text = 'Página: https://admin.x/api/m/aaa\nfim';
+  expect(materialIdsIn(text, ['aaa', 'bbb', 'aaa'])).toEqual(['aaa']);
+  expect(materialIdsIn('sem link', ['aaa'])).toEqual([]);
 });

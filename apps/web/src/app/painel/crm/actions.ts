@@ -10,6 +10,9 @@ import {
   getLead,
   INVALID_NUMBER_MESSAGE,
   linkContactToLead,
+  markMaterialSent,
+  materialLeadOf,
+  prepareMaterial,
   searchLeads,
   type LeadOption,
   listMessages,
@@ -28,10 +31,12 @@ import {
   getActiveInstance,
 } from '@lps/db';
 import { normalizeDocument, toMobileE164, validateCloseDeal, type CloseDealInput, type ContactStatus, type OutboundMedia } from '@lps/domain';
+import { getEnv } from '@lps/config';
 import { getWhatsAppProvider, suggestConversationReply } from '@lps/integrations';
 import { revalidatePath } from 'next/cache';
 import { unstable_rethrow } from 'next/navigation';
 import { authedDb, getSession } from '@/lib/auth';
+import { materialIdsIn } from '@/lib/crm';
 
 type Result<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
@@ -54,14 +59,44 @@ async function guarded<T>(fn: () => Promise<T>): Promise<Result<T extends object
   }
 }
 
-/** Um clique, um contato. O erro volta como texto para a tela mostrar. `quotedExternalId`: reply a essa mensagem. */
-export async function sendMessageAction(contactId: string, body: string, clientMessageId: string, quotedExternalId: string | null = null, intervention = false) {
+/**
+ * Um clique, um contato. O erro volta como texto para a tela mostrar. `quotedExternalId`: reply a essa mensagem.
+ * `materialLinkIds`: links do material (prepareMaterialAction) que vão no texto; enviado, grava o envio e move para Material enviado.
+ */
+export async function sendMessageAction(
+  contactId: string, body: string, clientMessageId: string, quotedExternalId: string | null = null, intervention = false,
+  opts: { materialLinkIds?: string[] } = {},
+) {
   return guarded(async () => {
     if (!contactId || !text(body) || !clientMessageId) throw new Error('Escreva a mensagem antes de enviar.');
     const db = await authedDb();
-    const message = await sendMessage(db, await whatsapp(db), { contactId, text: body, clientMessageId, quotedExternalId, intervention: intervention === true, sender: (await getSession()).user }, new Date());
+    const { user } = await getSession();
+    const message = await sendMessage(db, await whatsapp(db), { contactId, text: body, clientMessageId, quotedExternalId, intervention: intervention === true, sender: user }, new Date());
+    const linkIds = materialIdsIn(body, Array.isArray(opts.materialLinkIds) ? opts.materialLinkIds.filter((id) => typeof id === 'string') : []);
+    if (linkIds.length) {
+      // A mensagem já saiu: falha ao registrar o material não vira erro para quem enviou.
+      try {
+        // O lead do material (o número pode ser de outro lead, com o aviso de OTHER_LEAD_CONTACT).
+        const leadId = await materialLeadOf(db, linkIds);
+        if (leadId) await markMaterialSent(db, leadId, linkIds, { messageId: message.id }, user.id);
+      } catch (err) {
+        console.error('crm: registro do material enviado falhou', err);
+      }
+    }
     return { messageId: message.id };
   });
+}
+
+/** Mensagem do material com links rastreados novos, para o Gabriel revisar no campo antes de enviar. */
+export async function prepareMaterialAction(leadId: string): Promise<Result<{ text: string; linkIds: string[] }>> {
+  try {
+    if (!leadId) throw new Error('Este contato não tem lead.');
+    const out = await prepareMaterial(await authedDb(), leadId, getEnv().APP_URL);
+    return 'error' in out ? { ok: false, error: out.error } : { ok: true, ...out };
+  } catch (err) {
+    unstable_rethrow(err);
+    return fail(err);
+  }
 }
 
 export async function retryMessageAction(messageId: string, clientMessageId: string) {

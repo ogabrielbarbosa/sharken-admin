@@ -186,8 +186,10 @@ export async function sendLeadEmail(db: Db, workspaceId: string, input: SendLead
     reply_to_id: input.replyTo?.id ?? null, thread_id: input.replyTo?.thread_id ?? null,
   });
   try {
-    const links = input.track ? await insertEmailLinks(db, row.id, extractUrls(input.body)) : [];
     const base = (deps.appUrl ?? getEnv().APP_URL).replace(/\/+$/, '');
+    // Links do material (/api/m/) já são rastreados: não passam de novo por /api/e/.
+    const urls = extractUrls(input.body).filter((u) => !u.startsWith(`${base}/api/m/`));
+    const links = input.track ? await insertEmailLinks(db, row.id, urls) : [];
     const tracked = new Map(links.map((l) => [l.url, `${base}/api/e/${l.id}`]));
     const html = textToEmailHtml(input.body, tracked.size ? (url) => tracked.get(url) ?? url : undefined);
     const mailbox = (deps.mailbox ?? zohoMailbox)(conn, admin);

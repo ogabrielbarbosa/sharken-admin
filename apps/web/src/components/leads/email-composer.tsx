@@ -1,8 +1,9 @@
 'use client';
 
 import { EMAIL_TEMPLATES, fillEmailTemplate, replySubject, type EmailTemplateKey, type Lead } from '@lps/domain';
-import { Loader2, Send } from 'lucide-react';
+import { Loader2, PanelTop, Send } from 'lucide-react';
 import { useState, useTransition } from 'react';
+import { prepareMaterialAction } from '@/app/painel/crm/actions';
 import { sendEmailAction } from '@/app/painel/leads/[id]/actions';
 import { Button, Drawer, ErrorNote, Field, Input, Select, Textarea } from '@/components/ui';
 import { NextActionFields } from './next-action-fields';
@@ -25,6 +26,17 @@ export function EmailComposer({ lead, closeHref, from, signer, sentToday, replyT
   const [draft, setDraft] = useState(() => fill(initialKey));
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  /** Links rastreados do material que estão na mensagem: o servidor só conta os que seguem no texto. */
+  const [material, setMaterial] = useState<string[]>([]);
+  const [preparing, startPreparing] = useTransition();
+  const hasMaterial = !!(lead.page_url || lead.loom_url);
+  const loadMaterial = () => startPreparing(async () => {
+    setError(null);
+    const out = await prepareMaterialAction(lead.id);
+    if (!out.ok) { setError(out.error); return; }
+    setDraft((d) => ({ ...d, body: out.text }));
+    setMaterial(out.linkIds);
+  });
 
   if (!from) {
     return (
@@ -46,6 +58,7 @@ export function EmailComposer({ lead, closeHref, from, signer, sentToday, replyT
         }}
       >
         <input type="hidden" name="leadId" value={lead.id} />
+        <input type="hidden" name="materialLinkIds" value={material.join(',')} />
         {replyTo && <input type="hidden" name="replyTo" value={replyTo.id} />}
         {replyTo && (
           <blockquote className="rounded-md border-l-2 border-border-strong bg-white/[0.02] px-3 py-2 text-xs text-muted-foreground">
@@ -67,6 +80,13 @@ export function EmailComposer({ lead, closeHref, from, signer, sentToday, replyT
         <Field label="Mensagem" hint="Campos entre colchetes, como [link], precisam ser trocados antes de enviar.">
           <Textarea name="body" rows={12} value={draft.body} onChange={(e) => setDraft({ ...draft, body: e.target.value })} required />
         </Field>
+        {hasMaterial && (
+          <div>
+            <Button type="button" variant="outline" disabled={preparing} onClick={loadMaterial} data-tip="Troca a mensagem pela do material, com os links rastreados da página e do vídeo">
+              {preparing ? <Loader2 className="animate-spin" /> : <PanelTop />}Usar mensagem do material
+            </Button>
+          </div>
+        )}
         <label className="flex items-start gap-2 text-sm">
           <input type="checkbox" name="track" defaultChecked className="mt-0.5 accent-brand-bright" />
           <span>Contar cliques nos links<span className="block text-xs text-muted-foreground">O link passa pelo Sharken antes de abrir. Desmarque se preferir o link direto.</span></span>

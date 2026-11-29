@@ -63,7 +63,26 @@ async function syncContacts(db: Db, leadId: string, status: 'fechado' | 'perdido
   if (res.error) throw new Error(res.error.message);
 }
 
-/** Muda a etapa e registra. Qualificado põe na fila as imagens do Instagram; Ganho e Perdido levam os contatos junto. */
+/**
+ * Saída manual de Ganho ou Perdido: os contatos fechados ou perdidos voltam para Em conversa (se já responderam) ou Contatado.
+ * Fechado pula os limites de alcance e perdido engana o CRM. Não contatar fica.
+ */
+async function reopenContacts(db: Db, leadId: string, by: string | null) {
+  const { data, error } = await db.from('contacts').select('id, status, responded_at').eq('lead_id', leadId).in('status', ['fechado', 'perdido']);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as { id: string; status: ContactStatus; responded_at: string | null }[];
+  const now = new Date().toISOString();
+  for (const status of ['em_conversa', 'contatado'] as const) {
+    const ids = rows.filter((c) => (status === 'em_conversa') === !!c.responded_at).map((c) => c.id);
+    if (!ids.length) continue;
+    const res = await db.from('contacts').update({ status, status_at: now, changed_by: by }).in('id', ids);
+    if (res.error) throw new Error(res.error.message);
+  }
+}
+
+const CLOSED: CommercialStage[] = ['ganho', 'perdido'];
+
+/** Muda a etapa e registra. Qualificado põe na fila as imagens do Instagram; Ganho e Perdido levam os contatos junto, e a saída manual deles os traz de volta. */
 export async function moveEntry(db: Db, leadId: string, to: CommercialStage, opts: { by: string | null; automatico: boolean; lostReason?: string | null }): Promise<PipelineEntry> {
   const entry = await requireEntry(db, leadId);
   if (entry.stage === to) return entry;
@@ -75,6 +94,7 @@ export async function moveEntry(db: Db, leadId: string, to: CommercialStage, opt
   if (!moved) return requireEntry(db, leadId);
   await logStage(db, leadId, { from: entry.stage, to, by: opts.by, automatico: opts.automatico });
   // Qualificado: o worker salva no R2 a foto de perfil e os posts do Instagram (pula quem não tem ou já salvou).
+  if (!opts.automatico && CLOSED.includes(entry.stage)) await reopenContacts(db, leadId, opts.by);
   if (to === 'qualificado') await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: leadId }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${leadId}` });
   if (to === 'ganho') await syncContacts(db, leadId, 'fechado', opts.by);
   if (to === 'perdido') await syncContacts(db, leadId, 'perdido', opts.by);

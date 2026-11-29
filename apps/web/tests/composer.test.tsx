@@ -130,3 +130,47 @@ describe('Composer', () => {
     expect(onSend).not.toHaveBeenCalled();
   });
 });
+
+describe('Composer e o material', () => {
+  const M = 'https://admin.test/api/m/';
+  const material = { ok: true as const, text: `Segue o material:\nPágina: ${M}p1\nVídeo explicando: ${M}v1`, linkIds: ['p1', 'v1'] };
+
+  it('sem onPrepareMaterial não há o botão', () => {
+    render(<Composer {...base} initialText="" />);
+    expect(screen.queryByRole('button', { name: /Enviar material/ })).toBeNull();
+  });
+
+  it('o botão preenche o campo e o envio leva os links que ficaram no texto', async () => {
+    const onSend = vi.fn(async () => {});
+    render(<Composer {...base} onSend={onSend} initialText="" onPrepareMaterial={async () => material} />);
+    fireEvent.click(screen.getByRole('button', { name: /Enviar material/ }));
+    const area = screen.getByRole('textbox') as HTMLTextAreaElement;
+    await waitFor(() => expect(area.value).toContain(`${M}p1`));
+    // Tirou a linha do vídeo antes de enviar: só a página conta.
+    fireEvent.change(area, { target: { value: `Segue a página: ${M}p1` } });
+    fireEvent.click(screen.getByRole('button', { name: /^Enviar$/ }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    expect((onSend.mock.calls[0] as unknown as [string, string, string[]])[2]).toEqual(['p1']);
+  });
+
+  it('o pedido do painel (requestMaterial) também preenche; erro aparece', async () => {
+    const { requestMaterial } = await import('@/components/crm/composer');
+    const prepare = vi.fn(async () => ({ ok: false as const, error: 'Cole o link da página ou do vídeo antes de enviar o material.' }));
+    render(<Composer {...base} initialText="" onPrepareMaterial={prepare} />);
+    requestMaterial();
+    await waitFor(() => expect(screen.getByText('Cole o link da página ou do vídeo antes de enviar o material.')).toBeTruthy());
+    expect(prepare).toHaveBeenCalledTimes(1);
+  });
+
+  it('links vindos da ficha (materialLinkIds) seguem no envio; mensagem comum vai sem', async () => {
+    const onSend = vi.fn(async () => {});
+    render(<Composer {...base} onSend={onSend} initialText={material.text} materialLinkIds={['p1', 'v1']} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Enviar$/ }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(1));
+    expect((onSend.mock.calls[0] as unknown as [string, string, string[]])[2]).toEqual(['p1', 'v1']);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: `De novo ${M}p1` } });
+    fireEvent.click(screen.getByRole('button', { name: /^Enviar$/ }));
+    await waitFor(() => expect(onSend).toHaveBeenCalledTimes(2));
+    expect((onSend.mock.calls[1] as unknown as [string, string, string[]])[2]).toEqual([]);
+  });
+});

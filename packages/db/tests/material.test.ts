@@ -1,7 +1,7 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/client';
-import { MATERIAL_MISSING, markMaterialSent, prepareMaterial } from '../src/material';
+import { MATERIAL_MISSING, listSentMaterial, markMaterialSent, materialLeadOf, prepareMaterial } from '../src/material';
 import { NO_LEAD_PHONE, NOT_LOOM, openLeadConversation, saveMaterialUrl } from '../src/pipeline';
 import { getEntry } from '../src/pipeline-entries';
 import { migratedDb } from './migrated-db';
@@ -86,6 +86,32 @@ describe('markMaterialSent', () => {
     await markMaterialSent(db, id, r.linkIds, {}, owner);
     expect((await links(id)).every((l) => l.sent_at !== null)).toBe(true);
     expect((await getEntry(db, id))?.stage).toBe('material_enviado');
+  });
+});
+
+describe('listSentMaterial e materialLeadOf', () => {
+  it('lista só os enviados, com o canal e os cliques', async () => {
+    const id = await mkLead({ page: PAGE, loom: LOOM });
+    const unsent = await prepareMaterial(db, id, BASE);
+    const sent = await prepareMaterial(db, id, BASE);
+    if ('error' in unsent || 'error' in sent) throw new Error('falhou');
+    await markMaterialSent(db, id, sent.linkIds, {}, owner);
+    await pg.query(`update material_links set clicks = 2, first_clicked_at = now() where id = $1`, [sent.linkIds[0]]);
+    const list = await listSentMaterial(db, id);
+    expect(list.map((l) => l.id).sort()).toEqual([...sent.linkIds].sort());
+    expect(list.every((l) => l.via === null)).toBe(true);
+    expect(list.find((l) => l.id === sent.linkIds[0])?.clicks).toBe(2);
+  });
+
+  it('materialLeadOf devolve o lead dos links, ou null quando são de leads diferentes', async () => {
+    const a = await mkLead({ page: PAGE });
+    const b = await mkLead({ page: PAGE });
+    const ra = await prepareMaterial(db, a, BASE);
+    const rb = await prepareMaterial(db, b, BASE);
+    if ('error' in ra || 'error' in rb) throw new Error('falhou');
+    expect(await materialLeadOf(db, ra.linkIds)).toBe(a);
+    expect(await materialLeadOf(db, [...ra.linkIds, ...rb.linkIds])).toBeNull();
+    expect(await materialLeadOf(db, [])).toBeNull();
   });
 });
 

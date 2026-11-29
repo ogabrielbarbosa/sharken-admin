@@ -5,11 +5,12 @@ import { CheckCircle2, ChevronLeft, Loader2, LockOpen, Paperclip, ShieldAlert, X
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
-import { closeChatAction, markReadAction, openChatAction, retryMessageAction, saveNoteAction, sendMediaAction, sendMessageAction, setChatResponsibleAction, setStatusAction } from '@/app/painel/crm/actions';
+import { closeChatAction, markReadAction, openChatAction, prepareMaterialAction, retryMessageAction, saveNoteAction, sendMediaAction, sendMessageAction, setChatResponsibleAction, setStatusAction } from '@/app/painel/crm/actions';
 import { Button, ErrorNote, Select } from '@/components/ui';
 import { crmHref, STATUS_LABEL } from '@/lib/crm';
 import { Avatar } from './avatar';
 import { Composer, type QuickReplyItem, type Template, type Variable } from './composer';
+import { STAGE_OPTIONS, useStageChange, type EntryInfo } from './stage-control';
 import { replaceChatUrl, useChatUrl } from './use-chat-url';
 import { messageLabel, Thread, type LegacyLine, type ThreadMessage, type ThreadPeople } from './thread';
 
@@ -34,10 +35,17 @@ export type ConversationProps = {
   isMember: boolean;
   /** Perfil de quem enviou mensagens nesta conversa, por usuário. */
   profiles: Record<string, MemberProfile>;
+  /** Etapa da Comercial do lead do contato: no lugar do status, quando existe. */
+  entry: EntryInfo | null;
+  /** O lead tem página ou vídeo: o campo ganha "Enviar material". */
+  canSendMaterial: boolean;
+  /** Links do material que vieram da ficha junto com o texto. */
+  materialLinkIds: string[];
 };
 
-export function Conversation({ contact, messages, legacy, now, draft, templates, blockReason, stopRequest, dailyCount, dailyLimit, quickReplies, variables, me, responsibleName, isMember, profiles }: ConversationProps) {
+export function Conversation({ contact, messages, legacy, now, draft, templates, blockReason, stopRequest, dailyCount, dailyLimit, quickReplies, variables, me, responsibleName, isMember, profiles, entry, canSendMaterial, materialLinkIds }: ConversationProps) {
   const router = useRouter();
+  const stage = useStageChange(entry);
   const { tab, filters, search, closing } = useChatUrl();
   const [optimistic, setOptimistic] = useState<ThreadMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -108,7 +116,7 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
   type Quote = ReturnType<typeof takeQuote>;
 
   /** `again`: reenvio de um balão que falhou, com a citação que ele já tinha. */
-  async function send(text: string, clientMessageId: string, again?: Quote): Promise<void> {
+  async function send(text: string, clientMessageId: string, materialIds: string[] = [], again?: Quote): Promise<void> {
     setError(null);
     const quote = again ?? takeQuote();
     const intervention = intervening && !again;
@@ -119,7 +127,7 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
       meta: {}, reactions: [], edited_at: null, deleted_at: null, ...quote,
     };
     setOptimistic((list) => [...list, local]);
-    const out = await sendMessageAction(contact.id, text, clientMessageId, quote.quoted_external_id, intervention);
+    const out = await sendMessageAction(contact.id, text, clientMessageId, quote.quoted_external_id, intervention, materialIds.length ? { materialLinkIds: materialIds } : {});
     if (!out.ok) setOptimistic((list) => list.map((m) => (m.client_message_id === clientMessageId ? { ...m, status: 'erro', error: out.error } : m)));
   }
 
@@ -162,7 +170,7 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
     }
     if (m.id.startsWith('local-')) {
       setOptimistic((list) => list.filter((x) => x.id !== m.id));
-      await send(m.body ?? '', crypto.randomUUID(), { quoted_external_id: m.quoted_external_id, quoted_preview: m.quoted_preview });
+      await send(m.body ?? '', crypto.randomUUID(), [], { quoted_external_id: m.quoted_external_id, quoted_preview: m.quoted_preview });
       return;
     }
     const out = await retryMessageAction(m.id, crypto.randomUUID());
@@ -211,6 +219,17 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+        {entry ? (
+          <Select
+            aria-label="Etapa"
+            size="sm"
+            className="w-40 xl:hidden"
+            value={entry.stage}
+            disabled={stage.pending}
+            onValueChange={(v) => stage.change(v as typeof entry.stage)}
+            options={STAGE_OPTIONS.map(({ value, label }) => ({ value, label }))}
+          />
+        ) : (
         <Select
           aria-label="Status"
           size="sm"
@@ -220,6 +239,7 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
           onValueChange={(v) => void changeStatus(v as ContactStatus)}
           options={[...(contact.status === 'fechado' ? (['fechado'] as const) : []), ...options].map((s) => ({ value: s, label: STATUS_LABEL[s].label }))}
         />
+        )}
         {contact.chat_state !== 'aberto' ? (
           <Button key="abrir" variant="outline" className="animate-fade-in" disabled={changing} onClick={() => void openChat()} data-tip="Abrir atendimento">{changing ? <Loader2 className="animate-spin" /> : <LockOpen />}Abrir</Button>
         ) : (
@@ -237,7 +257,8 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
           </span>
         </div>
       )}
-      {error && <div className="px-4 pt-3"><ErrorNote>{error}</ErrorNote></div>}
+      {stage.dialog}
+      {(error ?? stage.error) && <div className="px-4 pt-3"><ErrorNote>{error ?? stage.error}</ErrorNote></div>}
 
       <Thread messages={shown} legacy={legacy} now={now} onRetry={(m) => void retry(m)} onReply={!gated && !blockReason ? setReplyTo : null} people={people} />
 
@@ -267,6 +288,8 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
         onTakeOver={takeOver}
         onIntervene={() => setIntervening(true)}
         droppedFile={dropped}
+        materialLinkIds={materialLinkIds}
+        onPrepareMaterial={canSendMaterial && contact.lead_id ? () => prepareMaterialAction(contact.lead_id!) : undefined}
       />
     </section>
   );

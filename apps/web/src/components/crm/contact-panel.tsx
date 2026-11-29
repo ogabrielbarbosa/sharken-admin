@@ -18,6 +18,7 @@ import { LinksBlock } from './links-block';
 import { useChatUrl } from './use-chat-url';
 import { MemberAvatar } from './member-avatar';
 import { InlineSelect, Row, Section, Value } from './panel-parts';
+import { STAGE_OPTIONS, useStageChange, type EntryInfo } from './stage-control';
 import type { ThreadMessage } from './thread';
 
 export type HistoryItem = { at: string; label: string };
@@ -32,6 +33,8 @@ export type PanelProps = {
   notes: ThreadMessage[];
   now: string;
   members: Member[];
+  /** Etapa da Comercial do lead: com ela, o seletor e o botão Perdido mexem na entrada, não no status do número. */
+  entry: EntryInfo | null;
 };
 
 type Tab = 'contato' | 'historico' | 'midia' | 'notas';
@@ -123,7 +126,7 @@ function EditableName({ contactId, name }: { contactId: string; name: string }) 
   );
 }
 
-export function ContactPanel({ contact, lead, origin, flowLabel, history, connectionName, media, notes, now: nowIso, members }: PanelProps) {
+export function ContactPanel({ contact, lead, origin, flowLabel, history, connectionName, media, notes, now: nowIso, members, entry }: PanelProps) {
   const { tab: listTab, filters, search } = useChatUrl();
   const closeHref = `${crmHref(listTab, { q: search, filters, contato: contact.id })}&fechar=1`;
   const router = useRouter();
@@ -133,6 +136,7 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
   const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const ended = contact.status === 'nao_contatar';
+  const stage = useStageChange(entry);
 
   const run = (fn: () => Promise<{ ok: boolean; error?: string }>, after?: () => void) => start(async () => {
     const out = await fn();
@@ -174,7 +178,8 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {error && <div className="px-4 pt-3"><ErrorNote>{error}</ErrorNote></div>}
+        {stage.dialog}
+        {(error ?? stage.error) && <div className="px-4 pt-3"><ErrorNote>{error ?? stage.error}</ErrorNote></div>}
 
         {tab === 'contato' && (
           <>
@@ -191,9 +196,15 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
                   onChange={(id) => run(() => setChatResponsibleAction(contact.id, id))}
                 />
               </Row>
-              <Row icon={<Tag />} label="Status">
-                <InlineSelect label="Status comercial" value={contact.status} options={statusOptions} disabled={pending || ended || contact.status === 'fechado'} onChange={changeStatus} />
-              </Row>
+              {entry ? (
+                <Row icon={<Tag />} label="Etapa">
+                  <InlineSelect label="Status comercial" value={entry.stage} options={STAGE_OPTIONS} disabled={pending || stage.pending} onChange={stage.change} />
+                </Row>
+              ) : (
+                <Row icon={<Tag />} label="Status">
+                  <InlineSelect label="Status comercial" value={contact.status} options={statusOptions} disabled={pending || ended || contact.status === 'fechado'} onChange={changeStatus} />
+                </Row>
+              )}
               <Row icon={<Plug />} label="Conexão"><Value>{connectionName ?? 'WhatsApp'}</Value></Row>
             </Section>
 
@@ -219,7 +230,7 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
               </Section>
             )}
 
-            {lead && <LinksBlock key={`${lead.page_url}|${lead.loom_url}`} contactId={contact.id} links={{ page: lead.page_url, loom: lead.loom_url }} />}
+            {lead && <LinksBlock key={`${lead.page_url}|${lead.loom_url}`} contactId={contact.id} links={{ page: lead.page_url, loom: lead.loom_url }} canSendMaterial={!ended && !!(lead.page_url || lead.loom_url)} />}
 
             <FollowUpBlock key={`${contact.follow_up_at}|${contact.follow_up_note}`} contactId={contact.id} at={contact.follow_up_at} note={contact.follow_up_note} disabled={ended} />
           </>
@@ -284,7 +295,7 @@ export function ContactPanel({ contact, lead, origin, flowLabel, history, connec
           <Link href={closeHref} scroll={false} className="flex h-9 items-center justify-center gap-2 rounded-lg bg-primary text-sm font-medium text-primary-foreground hover:bg-white"><Handshake className="size-4" />{contact.status === 'fechado' ? 'Novo negócio' : 'Fechar negócio'}</Link>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" disabled={pending || ended || contact.status === 'perdido'} onClick={() => changeStatus('perdido')} className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"><ThumbsDown className="size-4" />Perdido</button>
+          <button type="button" disabled={entry ? pending || stage.pending || entry.stage === 'perdido' : pending || ended || contact.status === 'perdido'} onClick={() => (entry ? stage.change('perdido') : changeStatus('perdido'))} className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"><ThumbsDown className="size-4" />Perdido</button>
           <button type="button" disabled={pending || ended} onClick={() => changeStatus('nao_contatar')} className="inline-flex h-8 cursor-pointer items-center justify-center gap-2 rounded-md text-[13px] text-muted-foreground hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"><Ban className="size-4" />Não contatar</button>
         </div>
       </footer>

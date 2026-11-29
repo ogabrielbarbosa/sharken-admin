@@ -1,11 +1,14 @@
 'use server';
 
-import { addToDoNotContact, getEmail, getLead, insertCall, moveLead, OPT_OUT_REASON, logEvent, setNextAction, syncEntryWithLead } from '@lps/db';
+import { getEnv } from '@lps/config';
+import { addToDoNotContact, getEmail, getLead, insertCall, markMaterialSent, moveLead, OPT_OUT_REASON, logEvent, prepareMaterial, setNextAction, syncEntryWithLead } from '@lps/db';
 import { isCallOutcome, nextActionInDays, OPT_OUT_LOST_REASON, parseDuration, parseLocalDateTime, unfilledFields, type Lead } from '@lps/domain';
 import { sendLeadEmail } from '@lps/integrations';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
+import { openConversationAction } from '@/app/painel/pipeline/actions';
 import { authedDb, getSession } from '@/lib/auth';
+import { materialIdsIn } from '@/lib/crm';
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const leadHref = (id: string) => `/painel/leads/${id}`;
@@ -58,9 +61,34 @@ export async function sendEmailAction(form: FormData): Promise<{ error?: string 
     revalidatePath(leadHref(lead.id));
     return { error: out.error };
   }
+  // Material no email: grava o envio nos links que seguem no texto e move para Material enviado. O email já saiu.
+  const materialIds = materialIdsIn(body, text(form, 'materialLinkIds').split(',').filter(Boolean));
+  if (materialIds.length && out.id) {
+    try {
+      await markMaterialSent(db, lead.id, materialIds, { emailId: out.id }, user.id);
+    } catch (err) {
+      console.error('lead: registro do material no email falhou', err);
+    }
+  }
   if (next) await setNextAction(db, lead.id, next, text(form, 'retorno_nota') || 'Follow-up do email', user.id);
   revalidatePath(leadHref(lead.id));
   redirect(leadHref(lead.id));
+}
+
+/**
+ * Ficha › Enviar material pelo WhatsApp: abre (ou cria) a conversa e leva a mensagem do material, com links rastreados novos,
+ * para o campo. Nada sai sem o clique em Enviar. Avisa quando o número já é contato de outro lead.
+ */
+export async function materialOnWhatsAppAction(leadId: string): Promise<{ ok: true; href: string; warning?: string } | { ok: false; error: string }> {
+  const open = await openConversationAction(leadId);
+  if (!open.ok) return open;
+  try {
+    const out = await prepareMaterial(await authedDb(), leadId, getEnv().APP_URL);
+    if ('error' in out) return { ok: false, error: out.error };
+    return { ...open, href: `${open.href}&${new URLSearchParams({ texto: out.text, material: out.linkIds.join(',') })}` };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Não foi possível montar o material.' };
+  }
 }
 
 export async function logCallAction(form: FormData): Promise<{ error?: string }> {

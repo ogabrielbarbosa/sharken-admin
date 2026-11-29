@@ -6,6 +6,7 @@ import {
   firstContactsToday,
   getBatch,
   getContact,
+  getEntry,
   getLead,
   listChats,
   listSentConnections,
@@ -33,12 +34,23 @@ import { NewContactDialog } from '@/components/crm/new-contact-dialog';
 import { CrmRealtime } from '@/components/crm/use-crm-realtime';
 import { Topbar } from '@/components/layout/topbar';
 import { authedDb, getSession, workspaceProfile } from '@/lib/auth';
-import { CHAT_TABS, composerDraft, chatLogLabel, crmHref, eventLabel, formatPhone, parseChatFilters, parseChatTab, toChatRow, responsibleLabel, stopRequestPending } from '@/lib/crm';
+import type { EntryInfo } from '@/components/crm/stage-control';
+import { CHAT_TABS, composerDraft, chatLogLabel, crmHref, eventLabel, formatPhone, parseChatFilters, parseChatTab, toChatRow, responsibleLabel, stageLogLabel, stopRequestPending } from '@/lib/crm';
 import { listMembers } from '@/lib/members';
 import { flowLabel } from '@/lib/lead-labels';
 
 const MESSAGE_LIMIT = 200;
-type Params = { aba?: string; contato?: string; texto?: string; q?: string; fechar?: string; conexao?: string; responsavel?: string; status?: string };
+type Params = { aba?: string; contato?: string; texto?: string; material?: string; q?: string; fechar?: string; conexao?: string; responsavel?: string; status?: string };
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Mudança de etapa da Comercial como log da conversa, no lugar do status do número. */
+function stageLog(e: { id: string; created_at: string; data: Record<string, unknown> }, contactId: string, label: string): ThreadMessage {
+  return {
+    id: `etapa-${e.id}`, created_at: e.created_at, contact_id: contactId, direction: 'log', sent_from: null, sent_by: null, sent_by_email: null, connection_phone: null, connection_name: null,
+    kind: 'texto', body: null, media_path: null, media_mime: null, status: 'recebida', error: null, external_id: null, client_message_id: null, is_first_contact: false, is_follow_up: false,
+    at: e.created_at, meta: {}, reactions: [], edited_at: null, deleted_at: null, quoted_external_id: null, quoted_preview: null, logLabel: label,
+  } as ThreadMessage;
+}
 
 async function mediaUrls(db: Awaited<ReturnType<typeof authedDb>>, messages: ThreadMessage[]) {
   const paths = messages.map((m) => m.media_path).filter((p): p is string => !!p);
@@ -120,8 +132,9 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   }
 
   const closing = params.fechar === '1' && selected.status !== 'nao_contatar';
-  const [lead, messages, logs, dnc, existingClient] = await Promise.all([
+  const [lead, entryRow, messages, logs, dnc, existingClient] = await Promise.all([
     selected.lead_id ? getLead(db, selected.lead_id) : null,
+    selected.lead_id ? getEntry(db, selected.lead_id) : null,
     listMessages(db, selected.id, MESSAGE_LIMIT),
     listChatLogs(db, selected.id),
     db.from('do_not_contact').select('phone_e164').in('phone_e164', phoneMatchCandidates(selected.phone_e164)).limit(1),
@@ -135,7 +148,8 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
     profilesOrEmpty(db, [user.id, ...messages.flatMap((m) => (m.sent_by ? [m.sent_by] : []))]),
   ]);
 
-  const gone = [selected.responsible_id, ...responsibleEvents.flatMap((e) => [e.to_id, e.by_id]), ...logs.flatMap((l) => [l.sent_by, ...(l.meta.log?.field === 'responsavel' ? [l.meta.log.from, l.meta.log.to] : [])])]
+  const stageEvents = entryRow ? events.filter((e) => e.type === 'pipeline_etapa') : [];
+  const gone = [selected.responsible_id, ...responsibleEvents.flatMap((e) => [e.to_id, e.by_id]), ...stageEvents.map((e) => e.data.by as string | null), ...logs.flatMap((l) => [l.sent_by, ...(l.meta.log?.field === 'responsavel' ? [l.meta.log.from, l.meta.log.to] : [])])]
     .filter((id): id is string => !!id && !members.some((m) => m.id === id));
   const past = await profilesOrEmpty(db, gone);
   const nameOf = (id: string) => members.find((m) => m.id === id)?.name ?? past.get(id)?.name ?? 'ex-membro';
@@ -147,7 +161,10 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   // Com a lista cortada no limite, logs de antes da primeira mensagem ficariam soltos no topo.
   const timeline: ThreadMessage[] = [
     ...threadMessages,
-    ...logs.filter((l) => l.meta.log && (messages.length < MESSAGE_LIMIT || l.at >= firstAt!)).map((l) => ({ ...l, logLabel: chatLogLabel(l.meta.log!, l.sent_by, nameOf) })),
+    // Com lead na Comercial, a conversa fala da etapa: os logs do status do número saem e entram as mudanças de etapa.
+    ...logs.filter((l) => l.meta.log && !(entryRow && l.meta.log.field === 'status') && (messages.length < MESSAGE_LIMIT || l.at >= firstAt!)).map((l) => ({ ...l, logLabel: chatLogLabel(l.meta.log!, l.sent_by, nameOf) })),
+    ...stageEvents.filter((e) => e.data.from && e.created_at >= selected.created_at && (messages.length < MESSAGE_LIMIT || e.created_at >= firstAt!))
+      .map((e) => stageLog(e, selected.id, stageLogLabel(e.data as Parameters<typeof stageLogLabel>[0], nameOf))),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const legacy: LegacyLine[] = firstAt
     ? events.filter((e) => e.created_at < firstAt && e.type !== 'abertura').flatMap((e) => { const label = eventLabel(e); return label ? [{ at: e.created_at, label }] : []; }).reverse().slice(-12)
@@ -166,6 +183,8 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   const blockReason = sendBlockReason(selected as Contact, { doNotContact: !!dnc.data?.length, connected: connection !== 'desconectado', kind: 'normal' })
     ?? (outreachKind(selected.status, !!selected.responded_at, await outreachCount(db, selected as Contact)) === 'bloqueado' ? FOLLOW_UP_LIMIT_MESSAGE : null);
   const flow = lead ? flowLabel(lead).label : null;
+  const entry: EntryInfo | null = entryRow && lead ? { leadId: lead.id, leadName: lead.name, leadStage: lead.stage, stage: entryRow.stage, lost_reason: entryRow.lost_reason } : null;
+  const materialIds = params.texto?.trim() ? (params.material ?? '').split(',').filter((id) => UUID.test(id)) : [];
   const origin = selected.origin === 'batch'
     ? { label: batch ? `Batch ${batchName(batch)}` : 'Batch', href: batch ? `/painel/batches/${batch.id}` : null }
     : { label: selected.origin === 'whatsapp_direto' ? 'WhatsApp direto' : 'Contato manual', href: null };
@@ -220,6 +239,9 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
           responsibleName={selected.responsible_id ? nameOf(selected.responsible_id) : null}
           isMember={members.some((m) => m.id === user.id)}
           profiles={Object.fromEntries(profiles)}
+          entry={entry}
+          canSendMaterial={!!(lead?.page_url || lead?.loom_url)}
+          materialLinkIds={materialIds}
         />
       </div>
       <div key="painel" className="hidden min-h-0 animate-fade-in flex-col xl:flex [&>*]:min-h-0 [&>*]:flex-1">
@@ -234,6 +256,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
           notes={notes}
           now={now.toISOString()}
           members={members}
+          entry={entry}
         />
       </div>
     </>,

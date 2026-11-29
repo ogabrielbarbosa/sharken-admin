@@ -1,10 +1,11 @@
 'use client';
 
-import { ExternalLink, Link2, Pencil } from 'lucide-react';
+import { ExternalLink, Link2, PanelTop, Pencil } from 'lucide-react';
 import { useState, useTransition } from 'react';
 import { updateContactLinkAction } from '@/app/painel/crm/actions';
 import { Button, ErrorNote } from '@/components/ui';
 import { CopyButton } from '@/components/ui/copy-button';
+import { requestMaterial } from './composer';
 import { Section } from './panel-parts';
 
 export type LinksInfo = { page: string | null; loom: string | null };
@@ -44,11 +45,20 @@ function LinkRow({ contactId, kind, label, url }: { contactId: string; kind: 'pa
   );
 }
 
-export function LinksBlock({ contactId, links }: { contactId: string; links: LinksInfo }) {
+/**
+ * Página e vídeo do lead. O primeiro contato e o follow-up só oferecem o material, sem link;
+ * "Enviar material" monta no campo a mensagem com os links rastreados, para revisar antes de enviar.
+ */
+export function LinksBlock({ contactId, links, canSendMaterial }: { contactId: string; links: LinksInfo; canSendMaterial: boolean }) {
   return (
     <Section icon={<Link2 />} title="Links">
       <LinkRow contactId={contactId} kind="pagina" label="Página" url={links.page} />
       <LinkRow contactId={contactId} kind="video" label="Loom" url={links.loom} />
+      {canSendMaterial && (
+        <div className="mx-2 mt-2">
+          <Button variant="outline" className="w-full" onClick={requestMaterial} data-tip="Monta a mensagem com os links rastreados no campo; você revisa e envia"><PanelTop />Enviar material</Button>
+        </div>
+      )}
     </Section>
   );
 }

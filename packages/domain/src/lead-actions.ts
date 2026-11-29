@@ -1,4 +1,5 @@
 import { describeChange, type LeadChange } from './lead-edit';
+import { commercialStageLabel } from './pipelines';
 import { canTransition, type LeadStage } from './stages';
 
 export type LeadAction = 'descartar' | 'nao_contatar';
@@ -58,6 +59,12 @@ const LABELS: Record<string, string> = {
 
 export function describeEvent(event: { type: string; data?: unknown }): string {
   if (event.type === 'dados_editados') return describeChange(event.data as LeadChange);
+  if (event.type === 'pipeline_etapa') {
+    const d = (event.data ?? {}) as { from?: string | null; to?: string; automatico?: boolean };
+    const move = d.from ? `de ${commercialStageLabel(d.from)} para ${commercialStageLabel(d.to)}` : `entrou em ${commercialStageLabel(d.to)}`;
+    return `Comercial: ${move}${d.automatico ? ' (automático)' : ''}`;
+  }
+  if (event.type === 'material_aberto') return (event.data as { kind?: string } | null)?.kind === 'video' ? 'O lead abriu o vídeo' : 'O lead abriu a página do material';
   if ((event.data as { restaurado?: boolean } | null | undefined)?.restaurado) return 'Voltou dos Descartados';
   return LABELS[event.type] ?? event.type.replace(/_/g, ' ');
 }

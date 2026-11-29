@@ -1,4 +1,4 @@
-import { firstContactText, followUpText, looksLikeStopRequest, type ChatState, type Contact, type ContactStatus, type ChatLog, type Lead, type Message } from '@lps/domain';
+import { commercialStageLabel, firstContactText, followUpText, looksLikeStopRequest, type ChatState, type CommercialStage, type Contact, type ContactStatus, type ChatLog, type Lead, type Message } from '@lps/domain';
 import type { Tone } from '@/components/ui';
 
 export const CHAT_TABS: { key: ChatState; label: string }[] = [
@@ -58,6 +58,17 @@ export const STATUS_LABEL: Record<ContactStatus, { label: string; tone: Tone }> 
   perdido: { label: 'Perdido', tone: 'danger' },
   nao_contatar: { label: 'Não contatar', tone: 'danger' },
 };
+
+/** Cor da etapa da Comercial, no CRM e na ficha. */
+export const STAGE_TONE: Record<CommercialStage, Tone> = {
+  novo_lead: 'neutral', tentando_contato: 'neutral', em_conversa: 'brand', qualificado: 'brand',
+  material_enviado: 'warning', negociacao: 'warning', ganho: 'success', perdido: 'danger',
+};
+
+/** Links de material (`/api/m/<id>`) que seguem no texto enviado: o que foi apagado na edição não conta como enviado. */
+export function materialIdsIn(body: string, ids: readonly string[]): string[] {
+  return [...new Set(ids)].filter((id) => body.includes(`/api/m/${id}`));
+}
 
 export const TONE_DOT: Record<Tone, string> = { neutral: 'bg-neutral-500', brand: 'bg-brand-soft', warning: 'bg-warning', success: 'bg-success', danger: 'bg-destructive' };
 
@@ -153,6 +164,8 @@ export function eventLabel(e: CrmEvent): string | null {
     case 'contato_criado': return 'Contato criado';
     case 'contato_ligado': return e.data.vinculado === false ? null : 'Contato ligado ao lead';
     case 'contato_desligado': return 'Contato desligado do lead';
+    case 'pipeline_etapa': return `Etapa: ${commercialStageLabel(e.data.to as string | undefined)}`;
+    case 'material_aberto': return e.data.kind === 'video' ? 'Abriu o vídeo do material' : 'Abriu a página do material';
   }
   if (e.type.startsWith('contato_')) {
     const status = STATUS_LABEL[e.type.slice(8) as ContactStatus];
@@ -181,6 +194,13 @@ export function chatLogLabel(log: ChatLog, by: string | null, nameOf: (id: strin
   if (log.field === 'status') return `${who} alterou o status ${change}`;
   const verb = log.to === 'aberto' ? 'abriu o atendimento' : log.to === 'fechado' ? 'fechou o atendimento' : 'marcou o atendimento como pendente';
   return `${who} ${verb} (${change})`;
+}
+
+/** Mudança de etapa da Comercial como log da conversa (contato com lead): quem moveu, de qual etapa para qual. */
+export function stageLogLabel(data: { from?: string | null; to?: string; by?: string | null; automatico?: boolean }, nameOf: (id: string) => string): string {
+  const who = data.by ? nameOf(data.by) : 'Sistema';
+  const to = commercialStageLabel(data.to);
+  return data.from ? `${who} alterou a etapa de ${commercialStageLabel(data.from)} para ${to}` : `${who} colocou o lead em ${to}`;
 }
 
 /** Tempo relativo: há 33 minutos, há 2 horas, há 3 dias. */

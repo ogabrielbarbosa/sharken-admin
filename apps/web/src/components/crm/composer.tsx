@@ -1,14 +1,20 @@
 'use client';
 
-import { ChevronDown, FileText, Image as ImageIcon, Loader2, Lock, LockOpen, Mic, Paperclip, PenLine, Reply, Send, Smile, Square, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
+import { ChevronDown, FileText, PanelTop, Image as ImageIcon, Loader2, Lock, LockOpen, Mic, Paperclip, PenLine, Reply, Send, Smile, Square, StickyNote, Trash2, UserPlus, X } from 'lucide-react';
 import { fillVariables, matchesQuickReply, type AttendanceGate } from '@lps/domain';
 import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { cx, ErrorNote } from '@/components/ui';
+import { materialIdsIn } from '@/lib/crm';
 
 export type Template = { label: string; text: string };
 export type QuickReplyItem = { shortcut: string; title: string; text: string };
 export type Variable = { key: string; label: string; value: string | null };
+export type MaterialDraft = { ok: true; text: string; linkIds: string[] } | { ok: false; error: string };
+
+/** O botão "Enviar material" do painel pede ao campo que monte a mensagem do material. */
+export const MATERIAL_EVENT = 'crm:enviar-material';
+export const requestMaterial = () => window.dispatchEvent(new Event(MATERIAL_EVENT));
 
 type Props = {
   initialText: string;
@@ -22,7 +28,8 @@ type Props = {
   firstContact: boolean;
   dailyCount: number;
   dailyLimit: number;
-  onSend: (text: string, clientMessageId: string) => Promise<void>;
+  /** `materialLinkIds`: links do material que seguem no texto. */
+  onSend: (text: string, clientMessageId: string, materialLinkIds: string[]) => Promise<void>;
   onSendMedia: (file: File, caption: string, asAudio: boolean, clientMessageId: string) => Promise<void>;
   onNote: (text: string) => Promise<boolean>;
   onAfterSendClose: () => Promise<void>;
@@ -41,6 +48,10 @@ type Props = {
   onIntervene: () => void;
   /** Arquivo solto em cima da conversa; `n` muda a cada soltura. */
   droppedFile: { file: File; n: number } | null;
+  /** Links do material que já vêm no texto inicial (ficha › Enviar material). */
+  materialLinkIds?: string[];
+  /** Monta a mensagem do material com links rastreados novos. Sem ela (lead sem página nem vídeo), não há o botão. */
+  onPrepareMaterial?: () => Promise<MaterialDraft>;
 };
 
 const EMOJIS = ['😀', '😁', '😂', '😊', '😉', '😍', '🤩', '😎', '🤔', '😅', '🙏', '👍', '👏', '🙌', '💪', '🤝', '👋', '👀', '✅', '❌', '⚠️', '🔥', '🚀', '💡', '🎉', '❤️', '💬', '📞', '📍', '📅', '⏰', '💰', '📈', '⭐', '✨', '😉'];
@@ -95,6 +106,8 @@ export function Composer(props: Props) {
   const busy = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const [acting, setActing] = useState(false);
+  const [material, setMaterial] = useState<string[]>(props.materialLinkIds ?? []);
+  const [preparing, setPreparing] = useState(false);
   const { replyTo, onCancelReply, gate, responsibleName, intervening, droppedFile } = props;
 
   useEffect(() => {
@@ -134,6 +147,32 @@ export function Composer(props: Props) {
     area.current?.focus();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- só ao escolher a mensagem
   }, [replyTo]);
+
+  async function loadMaterial() {
+    const prepare = props.onPrepareMaterial;
+    if (!prepare || busy.current) return;
+    setMenu(null);
+    setMode('mensagem');
+    setError(null);
+    setPreparing(true);
+    try {
+      const out = await prepare();
+      if (!out.ok) { setError(out.error); return; }
+      setText(out.text);
+      setMaterial(out.linkIds);
+      requestAnimationFrame(() => area.current?.focus());
+    } finally {
+      setPreparing(false);
+    }
+  }
+  // O pedido do painel chama a versão atual (com o texto e o modo de agora).
+  const loadRef = useRef(loadMaterial);
+  useEffect(() => { loadRef.current = loadMaterial; });
+  useEffect(() => {
+    const onRequest = () => void loadRef.current();
+    window.addEventListener(MATERIAL_EVENT, onRequest);
+    return () => window.removeEventListener(MATERIAL_EVENT, onRequest);
+  }, []);
 
   useEffect(() => {
     try { setSignature(localStorage.getItem(SIGNATURE_KEY) === '1'); } catch { /* sem storage */ }
@@ -205,10 +244,12 @@ export function Composer(props: Props) {
     busy.current = true;
     setError(null);
     const sending = file;
+    const links = materialIdsIn(body, material);
     setText('');
     setFile(null);
+    setMaterial([]);
     if (sending) await props.onSendMedia(sending, body ? withSignature(body) : '', false, crypto.randomUUID());
-    else await props.onSend(withSignature(body), crypto.randomUUID());
+    else await props.onSend(withSignature(body), crypto.randomUUID(), links);
     busy.current = false;
     if (andClose) await props.onAfterSendClose();
   }
@@ -377,6 +418,9 @@ export function Composer(props: Props) {
                 <ToolButton label="Anexar arquivo (ou cole / arraste)" disabled={!canAttach} onClick={() => fileInput.current?.click()}><Paperclip /></ToolButton>
                 <ToolButton label="Gravar áudio" disabled={!canAttach || !!file} onClick={() => void startRecording()}><Mic /></ToolButton>
                 <ToolButton label="Mensagens prontas" disabled={note || blocked} active={menu === 'prontas'} onClick={() => setMenu(menu === 'prontas' ? null : 'prontas')}><FileText /></ToolButton>
+                {props.onPrepareMaterial && (
+                  <ToolButton label="Enviar material (página e vídeo com links rastreados)" disabled={blocked || preparing} onClick={() => void loadMaterial()}>{preparing ? <Loader2 className="animate-spin" /> : <PanelTop />}</ToolButton>
+                )}
                 <span className="mx-1 h-5 w-px bg-border" />
                 <ToolButton
                   label={signature ? `Assinatura ligada (*${signatureName}:*)` : 'Assinar mensagens'}

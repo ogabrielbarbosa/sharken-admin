@@ -87,6 +87,42 @@ describe('moveEntry', () => {
     const back = await moveEntry(db, id, 'em_conversa', { by: owner, automatico: false });
     expect(back.lost_reason).toBeNull();
   });
+
+  it('saída manual de perdido: quem respondeu volta para em_conversa, os outros para contatado; não contatar fica', async () => {
+    const id = await mkEntry('perdido');
+    const answered = await mkContact(id, 'perdido');
+    await pg.query(`update contacts set responded_at = now() where id = $1`, [answered]);
+    const silent = await mkContact(id, 'perdido');
+    const blocked = await mkContact(id, 'nao_contatar');
+    await moveEntry(db, id, 'negociacao', { by: owner, automatico: false });
+    expect(await contactStatus(answered)).toBe('em_conversa');
+    expect(await contactStatus(silent)).toBe('contatado');
+    expect(await contactStatus(blocked)).toBe('nao_contatar');
+    expect((await pg.query(`select status_at from contacts where id = $1`, [silent])).rows[0]).toMatchObject({ status_at: expect.anything() });
+    // O gatilho do chat grava o log com o autor (changed_by) e zera a coluna.
+    const log = (await pg.query<{ sent_by: string | null }>(
+      `select sent_by from messages where contact_id = $1 and direction = 'log' and meta->'log'->>'to' = 'contatado'`, [silent])).rows;
+    expect(log.map((r) => r.sent_by)).toEqual([owner]);
+  });
+
+  it('saída manual de ganho reabre os contatos fechados; de ganho para perdido eles viram perdido', async () => {
+    const id = await mkEntry('ganho');
+    const closed = await mkContact(id, 'fechado');
+    await moveEntry(db, id, 'material_enviado', { by: owner, automatico: false });
+    expect(await contactStatus(closed)).toBe('contatado');
+
+    const other = await mkEntry('ganho');
+    const closed2 = await mkContact(other, 'fechado');
+    await moveEntry(db, other, 'perdido', { by: owner, automatico: false });
+    expect(await contactStatus(closed2)).toBe('perdido');
+  });
+
+  it('saída automática de perdido não mexe nos contatos', async () => {
+    const id = await mkEntry('perdido');
+    const c = await mkContact(id, 'perdido');
+    await moveEntry(db, id, 'em_conversa', { by: null, automatico: true });
+    expect(await contactStatus(c)).toBe('perdido');
+  });
 });
 
 describe('advanceEntry', () => {

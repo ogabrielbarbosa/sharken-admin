@@ -1,8 +1,8 @@
 import {
-  batchIdsOfLead, clientsByLead, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
-  listLeadEmails, listLeadWhatsApp, messagePreview, REFRESH_LEAD_JOB, workspaceEmailAddress,
+  batchIdsOfLead, clientsByLead, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getEntry, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
+  listLeadEmails, listLeadWhatsApp, listSentMaterial, messagePreview, REFRESH_LEAD_JOB, workspaceEmailAddress,
 } from '@lps/db';
-import { availableActions, CALL_OUTCOMES, columnOf, describeEvent, formatDuration, formatPhone, instagramHandle, PIPELINE_COLUMNS } from '@lps/domain';
+import { availableActions, CALL_OUTCOMES, columnOf, commercialStageLabel, describeEvent, formatDuration, formatPhone, instagramHandle, PIPELINE_COLUMNS } from '@lps/domain';
 import { workspaceHasApify } from '@lps/integrations';
 import { AlarmClock, AtSign, Briefcase, Building2, Check, FileText, FolderSearch, Globe, LayoutDashboard, Loader2, Mail, MapPin, MessageCircle, PanelTop, Phone, Smartphone, Star, Store, Trash2, Video, X } from 'lucide-react';
 import Link from 'next/link';
@@ -11,6 +11,7 @@ import type { ReactNode } from 'react';
 import { Avatar } from '@/components/crm/avatar';
 import { Topbar } from '@/components/layout/topbar';
 import { CallDrawer, NextActionDrawer } from '@/components/leads/call-drawer';
+import { EntryStageSelect, MaterialUrlField, SendMaterialButton } from '@/components/leads/commercial';
 import { EmailComposer } from '@/components/leads/email-composer';
 import { EnrichmentInfo } from '@/components/leads/enrichment-info';
 import { LeadTimeline, type TimelineItem } from '@/components/leads/lead-timeline';
@@ -26,7 +27,7 @@ import { startOfTodayBrazil } from '@/lib/dates';
 import { clearNextActionAction } from './actions';
 import { authedDb, getSession, workspaceProfile } from '@/lib/auth';
 import { batchLabel } from '@/lib/batch-context';
-import { STATUS_LABEL } from '@/lib/crm';
+import { STAGE_TONE, STATUS_LABEL } from '@/lib/crm';
 import { flowLabel, formatDateTime, instagramLabel, siteLabel } from '@/lib/lead-labels';
 
 const STAGES_WITH_REASON = ['revisar', 'completar', 'pagina', 'video', 'crm'];
@@ -59,7 +60,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const lead = await getLead(db, id);
   if (!lead) notFound();
   const { workspace } = await getSession();
-  const [batches, batchIds, events, clients, contact, job, refreshJob, apify, members, emails, calls, whatsapp, mailbox] = await Promise.all([
+  const [batches, batchIds, events, clients, contact, job, refreshJob, apify, members, emails, calls, whatsapp, mailbox, entry, sentMaterial] = await Promise.all([
     listBatches(db),
     batchIdsOfLead(db, id),
     listEvents(db, id),
@@ -73,11 +74,14 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
     listLeadCalls(db, id),
     listLeadWhatsApp(db, id),
     workspaceEmailAddress(createAdminClient(), workspace.id),
+    getEntry(db, id),
+    listSentMaterial(db, id),
   ]);
   const option = (b: (typeof batches)[number]) => ({ value: b.id, label: batchLabel(b) });
   const reading = lead.stage === 'analisando' || refreshJob?.status === 'pendente' || refreshJob?.status === 'executando';
   const memberName = (userId: string | null | undefined) => (userId ? members.find((m) => m.id === userId)?.name ?? null : null);
-  const author = (data: unknown) => memberName((data as { por?: string } | null)?.por);
+  // `por` nos eventos do lead; `by` nos da Comercial (pipeline_etapa).
+  const author = (data: unknown) => memberName((data as { por?: string; by?: string } | null)?.por ?? (data as { by?: string } | null)?.by);
   const timeline: TimelineItem[] = [
     ...events.map((e): TimelineItem => ({ kind: 'event', id: e.id, at: e.created_at, text: describeEvent(e), by: author(e.data) })),
     ...calls.map((c): TimelineItem => ({ kind: 'call', id: c.id, at: c.at, direction: c.direction, outcome: CALL_OUTCOMES[c.outcome], duration: formatDuration(c.duration_seconds), note: c.note, by: memberName(c.by_id) })),
@@ -136,15 +140,19 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
             <div className="min-w-0 flex-1">
               <h1 className="text-2xl font-semibold tracking-tight lg:text-3xl"><InlineEdit leadId={id} field="name" value={lead.name} label="Nome" /></h1>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                <Badge tone="brand">{PIPELINE_COLUMNS.find((c) => c.key === columnOf(lead.stage))!.label}</Badge>
+                {entry
+                  ? <span className="inline-flex" data-tip={entry.stage === 'perdido' && entry.lost_reason ? `Motivo: ${entry.lost_reason}` : undefined}><Badge tone={STAGE_TONE[entry.stage]}>{commercialStageLabel(entry.stage)}</Badge></span>
+                  : <Badge tone="brand">{PIPELINE_COLUMNS.find((c) => c.key === columnOf(lead.stage))!.label}</Badge>}
                 {lead.flow && <Badge tone={flow.tone}>{flow.label}</Badge>}
-                {contact && <Badge tone={STATUS_LABEL[contact.status].tone}>CRM: {STATUS_LABEL[contact.status].label}</Badge>}
+                {/* Com a Comercial, o status do número não é o funil: fica só a etapa. */}
+                {contact && !entry && <Badge tone={STATUS_LABEL[contact.status].tone}>CRM: {STATUS_LABEL[contact.status].label}</Badge>}
                 {lead.business_type && <Badge><Briefcase />{lead.business_type}</Badge>}
                 {lead.city && <Badge><MapPin />{lead.city}</Badge>}
               </div>
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {entry && <EntryStageSelect entry={{ leadId: id, leadName: lead.name, leadStage: lead.stage, stage: entry.stage, lost_reason: entry.lost_reason }} />}
             <span className="flex gap-1.5">
               {made.map((m) => <a key={m.label} href={withProtocol(m.href)} target="_blank" rel="noreferrer" aria-label={m.label} data-tip={m.label} className="flex size-9 items-center justify-center rounded-md border border-border bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 [&_svg]:size-4">{m.icon}</a>)}
               <LinkSquare leadId={id} field="instagram_url" label="Instagram" href={instagramUrl(lead)} text={handle ? `@${handle}` : lead.instagram_url} icon={<InstagramIcon />} placeholder="@perfil ou link" hint="Só fica guardado. Para ler o perfil, use Analisar Instagram." />
@@ -232,6 +240,36 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
                   </form>
                 </div>
               ) : <p className="mt-2 text-sm text-muted-foreground">Nenhum retorno marcado.</p>}
+            </Card>
+            <Card className="p-5">
+              <h2 className="mb-1 font-medium">Material</h2>
+              <div className="divide-y divide-border">
+                <MaterialUrlField leadId={id} kind="pagina" url={lead.page_url} />
+                <MaterialUrlField leadId={id} kind="video" url={lead.loom_url} />
+              </div>
+              {(lead.page_url || lead.loom_url) && lead.stage !== 'nao_contatar' && (
+                <div className="mt-3 space-y-2">
+                  <SendMaterialButton leadId={id} />
+                  <p className="text-xs text-muted-foreground">Por email, use Email › Usar mensagem do material.</p>
+                </div>
+              )}
+              {sentMaterial.length > 0 && (
+                <ul className="mt-4 space-y-2 border-t border-border pt-3">
+                  {sentMaterial.map((m) => (
+                    <li key={m.id} className="flex items-start justify-between gap-3 text-sm">
+                      <span className="min-w-0">
+                        <span className="block">{m.kind === 'pagina' ? 'Página' : 'Vídeo'}{m.via && <span className="text-muted-foreground"> · {m.via === 'email' ? 'email' : 'WhatsApp'}</span>}</span>
+                        <span className="block text-xs text-muted-foreground">Enviado em {formatDateTime(m.sent_at)}</span>
+                      </span>
+                      <span className="shrink-0 text-right text-xs">
+                        {m.first_clicked_at
+                          ? <><span className="block text-success-foreground">{m.clicks} {m.clicks === 1 ? 'abertura' : 'aberturas'}</span><span className="block text-muted-foreground">1ª em {formatDateTime(m.first_clicked_at)}</span></>
+                          : <span className="text-muted-foreground">Não aberto</span>}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Card>
             <Card className="p-5">
               <h2 className="mb-1 font-medium">Dados do negócio</h2>

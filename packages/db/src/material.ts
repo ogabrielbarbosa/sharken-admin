@@ -31,6 +31,31 @@ export async function prepareMaterial(db: Db, leadId: string, baseUrl: string): 
   return { text: materialText(lead, urls), linkIds: rows.map((r) => r.id) };
 }
 
+export type SentMaterial = { id: string; kind: MaterialKind; url: string; sent_at: string; via: 'whatsapp' | 'email' | null; clicks: number; first_clicked_at: string | null; last_clicked_at: string | null };
+
+/** Links de material já enviados, do mais recente para o mais antigo (os preparados e não enviados ficam de fora). */
+export async function listSentMaterial(db: Db, leadId: string): Promise<SentMaterial[]> {
+  const { data, error } = await db
+    .from('material_links')
+    .select('id, kind, url, sent_at, message_id, email_id, clicks, first_clicked_at, last_clicked_at')
+    .eq('lead_id', leadId)
+    .not('sent_at', 'is', null)
+    .order('sent_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as (Omit<SentMaterial, 'via'> & { message_id: string | null; email_id: string | null })[]).map(({ message_id, email_id, ...l }) => ({
+    ...l, via: message_id ? 'whatsapp' : email_id ? 'email' : null,
+  }));
+}
+
+/** Lead dos links (todos do mesmo lead), ou null. O envio marca o lead do material, não o do número. */
+export async function materialLeadOf(db: Db, linkIds: string[]): Promise<string | null> {
+  if (!linkIds.length) return null;
+  const { data, error } = await db.from('material_links').select('lead_id').in('id', linkIds);
+  if (error) throw new Error(error.message);
+  const leads = [...new Set(((data ?? []) as { lead_id: string }[]).map((r) => r.lead_id))];
+  return leads.length === 1 ? leads[0]! : null;
+}
+
 /** Material saiu (WhatsApp ou email): grava o envio nos links e move a Comercial para Material enviado. */
 export async function markMaterialSent(
   db: Db,

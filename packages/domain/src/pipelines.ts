@@ -18,6 +18,11 @@ export const COMMERCIAL_STAGES: { key: CommercialStage; label: string }[] = [
   { key: 'perdido', label: 'Perdido' },
 ];
 
+/** Rótulo da etapa; chave desconhecida volta como veio. */
+export function commercialStageLabel(key: string | null | undefined): string {
+  return COMMERCIAL_STAGES.find((s) => s.key === key)?.label ?? key ?? '—';
+}
+
 export type PipelineEntry = {
   id: string;
   workspace_id: string;

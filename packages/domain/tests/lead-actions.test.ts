@@ -21,3 +21,10 @@ it('traduz os eventos para o histórico', () => {
   expect(describeEvent({ type: 'etapa_crm', data: {} })).toBe('Loom anexado, no CRM');
   expect(describeEvent({ type: 'tipo_novo', data: {} })).toBe('tipo novo');
 });
+
+it('descreve a etapa da Comercial e a abertura do material', () => {
+  expect(describeEvent({ type: 'pipeline_etapa', data: { from: 'em_conversa', to: 'material_enviado', automatico: true } })).toBe('Comercial: de Em conversa para Material enviado (automático)');
+  expect(describeEvent({ type: 'pipeline_etapa', data: { from: null, to: 'novo_lead', automatico: false } })).toBe('Comercial: entrou em Novo lead');
+  expect(describeEvent({ type: 'material_aberto', data: { kind: 'video' } })).toBe('O lead abriu o vídeo');
+  expect(describeEvent({ type: 'material_aberto', data: { kind: 'pagina' } })).toBe('O lead abriu a página do material');
+});
