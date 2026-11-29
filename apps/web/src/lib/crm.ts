@@ -67,22 +67,21 @@ export function isFollowUpDue(c: Pick<Contact, 'status' | 'follow_up_at'>, now: 
 
 /**
  * Texto que já vem no campo. O `texto` da URL vence; depois, primeiro contato em `novo` e follow-up vencido
- * em `contatado`. Sem lead ou sem link não há mensagem pronta.
+ * em `contatado` (os dois só oferecem o material, sem link). Sem lead não há mensagem pronta.
  */
 export function composerDraft(input: {
   contact: Pick<Contact, 'status' | 'follow_up_at'>;
   lead: Lead | null;
-  link: string | null;
   texto?: string;
   now: Date;
   signer: string;
 }): string {
   if (input.texto?.trim()) return input.texto;
-  const { contact, lead, link, now } = input;
-  if (!lead || !link) return '';
+  const { contact, lead, now } = input;
+  if (!lead) return '';
   try {
-    if (contact.status === 'novo') return firstContactText(lead, link, input.signer);
-    if (contact.status === 'contatado' && isFollowUpDue(contact, now)) return followUpText(link, input.signer);
+    if (contact.status === 'novo') return firstContactText(lead, input.signer);
+    if (contact.status === 'contatado' && isFollowUpDue(contact, now)) return followUpText(input.signer);
   } catch {
     // Lead sem cidade, motivo ou outro campo da mensagem: o campo começa vazio.
   }

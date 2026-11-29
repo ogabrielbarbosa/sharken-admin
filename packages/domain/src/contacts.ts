@@ -202,11 +202,14 @@ export function sendKind(c: Pick<Contact, 'status' | 'follow_up_at'>, now: Date)
   return 'normal';
 }
 
-/** `signer` é quem fala na mensagem ("Aqui é o ..."): o nome nas Configurações do workspace. */
-export function firstContactText(lead: Lead, link: string, signer: string): string {
-  return selectFirstMessage(lead, MESSAGES, { link, signer });
+/**
+ * `signer` é quem fala na mensagem ("Aqui é o ..."): o nome nas Configurações do workspace.
+ * O primeiro contato e o follow-up só oferecem o material; os links vão depois, rastreados (prepareMaterial).
+ */
+export function firstContactText(lead: Lead, signer: string): string {
+  return selectFirstMessage(lead, MESSAGES, { signer });
 }
 
-export function followUpText(link: string, signer: string): string {
-  return MESSAGES.follow_up.replace('[link]', link).replace('[seu nome]', signer);
+export function followUpText(signer: string): string {
+  return MESSAGES.follow_up.replace('[seu nome]', signer);
 }

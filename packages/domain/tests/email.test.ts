@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bouncedAddresses, countsAsClick, extractUrls, fillEmailTemplate, htmlToText, isBounceSender, isZohoAccountsServer, nextActionInDays, parseAddresses,
+  EMAIL_TEMPLATES, bouncedAddresses, countsAsClick, extractUrls, fillEmailTemplate, htmlToText, isBounceSender, isZohoAccountsServer, nextActionInDays, parseAddresses,
   parseDuration, parseLocalDateTime, replySubject, stripQuoted, textToEmailHtml, unfilledFields, zohoMailBase,
 } from '../src/email';
 
@@ -78,6 +78,9 @@ describe('modelos e campos', () => {
   it('preenche e deixa à mostra o que falta', () => {
     expect(fillEmailTemplate('[nome do negócio] em [cidade]: [link] — [seu nome]', lead, null)).toBe('Padaria X em Campinas: https://pages.sharkenapps.com/abc — [seu nome]');
     expect(unfilledFields('Oi [seu nome], [link] [outra coisa]')).toEqual(['[seu nome]', '[link]']);
+  });
+  it('primeiro contato e follow-up oferecem o material sem link', () => {
+    for (const t of [EMAIL_TEMPLATES.primeiro_contato, EMAIL_TEMPLATES.follow_up]) expect(t.body).not.toContain('[link]');
   });
   it('não repete Re:', () => {
     expect(replySubject('Re: Oi')).toBe('Re: Oi');

@@ -142,19 +142,21 @@ export function replySubject(subject: string | null | undefined): string {
 }
 
 // Modelos do email. [seu nome] vem das Configurações; quem envia edita antes de mandar.
+// O primeiro contato e o follow-up só oferecem o material, sem link (como no WhatsApp).
+// RASCUNHO: texto final é do Gabriel
 export type EmailTemplateKey = 'primeiro_contato' | 'follow_up' | 'em_branco';
 export const EMAIL_TEMPLATES: Record<EmailTemplateKey, { label: string; subject: string; body: string }> = {
   primeiro_contato: {
     label: 'Primeiro contato',
     subject: 'Uma página para a [nome do negócio]',
     body:
-      'Olá, tudo bem?\n\nAqui é o [seu nome], faço sites para negócios locais em [cidade]. Vi a [nome do negócio] e preparei um modelo de página com os dados públicos de vocês:\n\n[link]\n\nSe fizer sentido, posso explicar em poucos minutos como funciona. Se preferir não receber mais emails, é só responder pedindo.\n\nAbraço,\n[seu nome]',
+      'Olá, tudo bem?\n\nAqui é o [seu nome], faço sites para negócios locais em [cidade]. Vi a [nome do negócio] e preparei um modelo de página com os dados públicos de vocês, com um vídeo curto explicando.\n\nEste email chega ao responsável ou a quem cuida do marketing? Se fizer sentido, posso enviar o material por aqui. Se preferir não receber mais emails, é só responder pedindo.\n\nAbraço,\n[seu nome]',
   },
   follow_up: {
     label: 'Follow-up',
     subject: 'Re: Uma página para a [nome do negócio]',
     body:
-      'Olá! Aqui é o [seu nome] de novo.\n\nQueria saber se vocês conseguiram ver o modelo que preparei para a [nome do negócio]:\n\n[link]\n\nSe não fizer sentido, é só responder que não mando mais.\n\nAbraço,\n[seu nome]',
+      'Olá! Aqui é o [seu nome] de novo.\n\nAinda tenho aqui o modelo de página e o vídeo que preparei para a [nome do negócio]. Posso enviar para o responsável ou para quem cuida do marketing?\n\nSe não fizer sentido, é só responder que não mando mais.\n\nAbraço,\n[seu nome]',
   },
   em_branco: { label: 'Em branco', subject: '', body: '' },
 };

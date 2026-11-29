@@ -28,3 +28,4 @@ export * from './responsible';
 export * from './lead-list';
 export * from './lead-edit';
 export * from './emails';
+export * from './material';

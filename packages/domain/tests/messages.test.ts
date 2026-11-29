@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildWhatsAppLink, renderMessage, selectFirstMessage, type MessageTemplates } from '../src/messages';
+import { MESSAGES } from '@lps/config/messages';
 import { completeLead, improveLead } from './fixtures/leads';
 
 const templates: MessageTemplates = {
@@ -41,5 +42,23 @@ describe('selectFirstMessage', () => {
   });
   it('nunca usa o comentário interno', () => {
     expect(selectFirstMessage({ ...improveLead, comment: 'Dona Carla' }, templates, vars)).not.toContain('Carla');
+  });
+});
+
+describe('MESSAGES', () => {
+  it('primeiro contato e follow-up oferecem o material sem link', () => {
+    for (const key of ['sem_site', 'fora_do_ar', 'melhorar_site', 'follow_up'] as const) {
+      expect(MESSAGES[key]).not.toContain('[link');
+      expect(MESSAGES[key]).toContain('[seu nome]');
+      expect(MESSAGES[key]).toContain('Se preferir não receber mais mensagens, é só avisar.');
+    }
+  });
+  it('material leva os dois links', () => {
+    expect(MESSAGES.material).toContain('[link página]');
+    expect(MESSAGES.material).toContain('[link vídeo]');
+  });
+  it('o primeiro contato renderiza sem link', () => {
+    expect(selectFirstMessage(completeLead, MESSAGES, { signer: 'Gabriel' })).toContain('Aqui é o Gabriel');
+    expect(selectFirstMessage(improveLead, MESSAGES, { signer: 'Gabriel' })).toContain('não funciona bem no celular');
   });
 });

@@ -158,9 +158,9 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 20);
 
   const templates: Template[] = [];
-  if (lead && link) {
-    try { templates.push({ label: 'Primeiro contato', text: firstContactText(lead, link, profile.signer) }); } catch { /* lead sem campo da mensagem */ }
-    templates.push({ label: 'Follow-up', text: followUpText(link, profile.signer) });
+  if (lead) {
+    try { templates.push({ label: 'Primeiro contato', text: firstContactText(lead, profile.signer) }); } catch { /* lead sem campo da mensagem */ }
+    templates.push({ label: 'Follow-up', text: followUpText(profile.signer) });
   }
 
   const blockReason = sendBlockReason(selected as Contact, { doNotContact: !!dnc.data?.length, connected: connection !== 'desconectado', kind: 'normal' })
@@ -208,7 +208,7 @@ export default async function CrmPage({ searchParams }: { searchParams: Promise<
           messages={timeline}
           legacy={legacy}
           now={now}
-          draft={composerDraft({ contact: selected, lead, link, texto: params.texto, now, signer: profile.signer })}
+          draft={composerDraft({ contact: selected, lead, texto: params.texto, now, signer: profile.signer })}
           templates={templates}
           blockReason={blockReason}
           stopRequest={stopRequestPending(messages)}

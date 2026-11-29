@@ -79,18 +79,22 @@ describe('followUpDueAt e sendKind', () => {
 describe('textos', () => {
   const lead = { name: 'Padaria Bom Pão', city: 'Campinas', business_type: 'padaria', reason: 'o site não abre no celular', flow: 'sem_site', site_status: null } as unknown as Lead;
   it('sem site', () => {
-    const t = firstContactText(lead, 'https://x.com/p', 'Gabriel');
+    const t = firstContactText(lead, 'Gabriel');
     expect(t).toContain('Padaria Bom Pão');
-    expect(t).toContain('https://x.com/p');
+    expect(t).not.toMatch(/\[link|https?:/);
     expect(t).toContain('não encontrei um site');
     expect(t).toContain('Aqui é o Gabriel');
-    expect(firstContactText(lead, 'l', 'João')).toContain('Aqui é o João');
+    expect(t).toContain('Se preferir não receber mais mensagens, é só avisar.');
+    expect(firstContactText(lead, 'João')).toContain('Aqui é o João');
   });
   it('fora do ar e melhorar site', () => {
-    expect(firstContactText({ ...lead, site_status: 'fora_do_ar' }, 'l', 'Gabriel')).toContain('não consegui');
-    expect(firstContactText({ ...lead, flow: 'melhorar_site' }, 'l', 'Gabriel')).toContain('o site não abre no celular');
+    expect(firstContactText({ ...lead, site_status: 'fora_do_ar' }, 'Gabriel')).toContain('não consegui');
+    expect(firstContactText({ ...lead, flow: 'melhorar_site' }, 'Gabriel')).toContain('o site não abre no celular');
   });
-  it('follow-up', () => expect(followUpText('https://x.com/p', 'João')).toBe(MESSAGES.follow_up.replace('[link]', 'https://x.com/p').replace('[seu nome]', 'João')));
+  it('follow-up', () => {
+    expect(followUpText('João')).toBe(MESSAGES.follow_up.replace('[seu nome]', 'João'));
+    expect(followUpText('João')).not.toMatch(/\[link/);
+  });
 });
 
 import { outreachKind } from '../src/contacts';

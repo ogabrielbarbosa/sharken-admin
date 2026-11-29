@@ -1,9 +1,10 @@
 import { canCompleteInfo, canTransition, DISCARD_REASON, normalizeLinkUrl, parseLoomUrl, parsePageUrl, phoneMatchCandidates, instagramHandle, type Lead, type PipelineColumn } from '@lps/domain';
 import type { Db } from './client';
 import { getContactContext } from './contact';
-import { OPT_OUT_REASON, createContactFromLead } from './contacts';
+import { OPT_OUT_REASON, createContactFromLead, listContactsOfLeads } from './contacts';
 import { getLead, moveLead, updateLead } from './leads';
 import { listAssets } from './lead-assets';
+import { LEAD_NOT_FOUND } from './pages';
 import { moveEntry } from './pipeline-entries';
 
 export type PipelineResult = { ok: true; warning?: string } | { ok: false; error: string };
@@ -14,6 +15,7 @@ export const NOT_LOOM = 'Use um link do Loom (loom.com/share/…).';
 export const OTHER_LEAD_CONTACT = 'Este telefone já é contato de outro lead: os links mostrados no CRM são os dele.';
 export const OPTED_OUT_LEAD = 'Esta pessoa pediu para não receber mensagens, ou o negócio também foi bloqueado em outro lugar. Ele continua em Não contatar.';
 export const BLOCKED_LEAD = 'Este negócio está na lista de não contatar.';
+export const NO_LEAD_PHONE = 'Este lead não tem celular. Adicione um número.';
 
 const stale = (): PipelineResult => ({ ok: false, error: STALE });
 
@@ -70,6 +72,33 @@ export async function stepBack(db: Db, leadId: string, from: 'pagina' | 'video')
   if (!lead || lead.stage !== from) return stale();
   await moveLead(db, lead, from === 'video' ? 'pagina' : 'completar');
   return { ok: true };
+}
+
+/** Link da página ou do vídeo, em qualquer etapa e sem mover o lead. O envio vai depois, rastreado (prepareMaterial). */
+export async function saveMaterialUrl(db: Db, leadId: string, kind: 'pagina' | 'video', raw: string): Promise<PipelineResult> {
+  const lead = await getLead(db, leadId);
+  if (!lead) return { ok: false, error: LEAD_NOT_FOUND };
+  if (kind === 'pagina') {
+    const url = parsePageUrl(raw);
+    if (!url) return { ok: false, error: INVALID_LINK };
+    await updateLead(db, leadId, { page_url: url });
+    return { ok: true };
+  }
+  const url = parseLoomUrl(raw);
+  if (!url) return { ok: false, error: normalizeLinkUrl(raw) ? NOT_LOOM : INVALID_LINK };
+  await updateLead(db, leadId, { loom_url: url });
+  return { ok: true };
+}
+
+/** Conversa do lead no CRM: a que já existe (a mais recente) ou uma nova pelo celular do lead. */
+export async function openLeadConversation(db: Db, leadId: string, actor: string): Promise<{ contactId: string } | { error: string }> {
+  const lead = await getLead(db, leadId);
+  if (!lead) return { error: LEAD_NOT_FOUND };
+  const existing = (await listContactsOfLeads(db, [leadId]))[leadId]?.[0];
+  if (existing) return { contactId: existing.id };
+  if (!lead.phone_e164) return { error: NO_LEAD_PHONE };
+  const contact = await createContactFromLead(db, lead, actor);
+  return { contactId: contact.id };
 }
 
 const RESTORE_TO: Partial<Record<PipelineColumn, 'revisar' | 'completar' | 'pagina' | 'video'>> = { novo: 'revisar', qualificado: 'completar', pagina: 'pagina', video: 'video' };
