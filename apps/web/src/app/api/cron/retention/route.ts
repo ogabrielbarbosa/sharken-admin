@@ -12,7 +12,7 @@ export async function GET(request: Request) {
   const now = new Date();
 
   const leads = await fetchAll<RetentionRow>((from, to) =>
-    db.from('leads').select('id, created_at, contacted_at, follow_up_at, responded_at, clients(id), contacts(id), entries:pipeline_entries(stage)').order('id').range(from, to) as never,
+    db.from('leads').select('id, created_at, contacted_at, follow_up_at, responded_at, clients(id), contacts:contacts!contacts_lead_id_fkey(id), entries:pipeline_entries(stage)').order('id').range(from, to) as never,
   );
   const { expired, skipped } = selectExpired(leads, now);
   if (skipped.length) console.error(`retention: ${skipped.length} lead(s) sem os dados de cliente, contato ou etapa; nada apagado neles`);
