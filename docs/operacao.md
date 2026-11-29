@@ -1,8 +1,22 @@
 # Operação
 
+## Pipeline Comercial
+
+Spec: `docs/superpowers/specs/2026-11-29-pipeline-comercial-design.md`. Primeiro aborda, depois faz o material.
+
+1. **Novo lead.** Todo lead analisado (de um batch ou cadastrado em Leads › Novo lead) entra sozinho. Faça a triagem no batch ou em Leads (tabela, com os filtros de triagem) ou na ficha: quem não serve, selecione e Descartar (vai para Perdido com motivo "Descartado").
+2. **Tentando contato.** Abra a conversa pelo card da Pipeline ou pela ficha e envie a primeira mensagem (ela oferece o material, sem link). O card vai sozinho. No máximo um follow-up para quem não respondeu.
+3. **Em conversa.** Vai sozinho quando a pessoa responde (WhatsApp ou email).
+4. **Qualificado.** Quando a pessoa aceita receber o material e passa o contato certo, mova o card (arrastar, ou a etapa no CRM ou na ficha). O worker salva as imagens do Instagram. Monte a página e grave o vídeo (Loom) fora do sistema e cole os links no card ou na ficha.
+5. **Material enviado.** Clique em "Enviar material" no CRM ou na ficha (WhatsApp ou email): a mensagem leva links rastreados e você revisa antes de enviar. O card vai sozinho e mostra se a página e o vídeo foram abertos; use isso no follow-up de fechamento.
+6. **Negociação.** Mova à mão quando estiver conversando sobre fechar.
+7. **Ganho.** "Fechar negócio" no CRM leva o card sozinho (e segue para contrato e cobrança). **Perdido:** à mão, com motivo; sozinho quando a pessoa pede para parar. Perdido que volta a falar volta para Em conversa, menos quem pediu para parar.
+
+As automações só movem o card; nenhuma mensagem sai sem o seu clique.
+
 ## Página e vídeo
 
-O sistema não gera página nem vídeo. Você monta a página de exemplo e grava o vídeo (por exemplo, no Loom) fora do sistema e anexa os dois links no lead, no quadro do batch. Os links aparecem no cartão do lead e no contato do CRM.
+O sistema não gera página nem vídeo. Você monta a página de exemplo e grava o vídeo (por exemplo, no Loom) fora do sistema e cola os dois links no lead em Qualificado (card da Pipeline ou ficha). A página também pode ser publicada pelo MCP (`publicar_pagina`), que já grava o link.
 
 ## WhatsApp
 
@@ -23,4 +37,13 @@ Crie um modelo DOCX no ZapSign com os campos `{{NOME}}`, `{{DOCUMENTO}}`, `{{SER
 
 - Número de WhatsApp dedicado, separado do pessoal, conectado na Evolution.
 - Análise de legítimo interesse (LGPD) registrada.
-- Um lead fictício de cada fluxo, com o seu próprio telefone, passando por todas as etapas: Novo lead, Qualificado, Página, Vídeo, Pronto para abordar, CRM, Fechar negócio, Contrato e Pagamento (sandbox).
+- Um lead fictício de cada fluxo, com o seu próprio telefone, passando por todas as etapas da Comercial (Novo lead até Ganho, com Enviar material e a abertura dos links), Fechar negócio, Contrato e Pagamento (sandbox).
+
+## Pendências da Pipeline Comercial
+
+Depois de publicar o código e conferir a Pipeline em produção, aplique a 0039 (`docs/ambientes.md`, "Migração pendente"). Depois dela:
+
+- Estreitar o tipo `LeadStage` (`packages/domain/src/stages.ts`) para `analisando`, `revisar`, `descartado`, `nao_contatar`, e tirar as etapas antigas de `canTransition`, `legacyStage` (`pipelines.ts`), `BOARD` (`pipeline-entries.ts`), `AFTER_QUALIFIED` (`apps/worker/src/instagram-from-site.ts`) e `STAGES_WITH_REASON` (ficha).
+- Apagar `PIPELINE_COLUMNS`, `columnOf`, `dropMove` e os testes deles. Ainda leem `PIPELINE_COLUMNS`/`columnOf`: o rótulo da etapa antiga na ficha (lead sem entrada) e em Batches › Possíveis duplicados, e as colunas antigas do MCP (`mcp-read.ts`: `MCP_COLUMNS`, contagens de `listar_batches`/`ver_batch`). `dropMove` já não tem uso fora dos testes.
+- Os rótulos de `etapa_vendido` (`describeEvent`, `apps/web/src/lib/crm.ts`) ficam para o histórico antigo; `leads.sold_at` deixa de ser gravado.
+- Os itens do lead (`lead_assets`) já não têm tela para adicionar; o MCP ainda lê os antigos e o job `extract_asset` continua no worker. Decidir se a tabela e o job saem.

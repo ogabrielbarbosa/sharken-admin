@@ -51,6 +51,16 @@ A fila `jobs` é única. O worker da VPS atende tudo, inclusive o que você disp
 
 Como não há banco de teste, prefira mudanças que não quebram o código publicado: acrescentar coluna ou tabela antes de usar, e só remover depois que nada usa mais. Nunca edite uma migração já aplicada: crie uma nova.
 
+### Migração pendente (`supabase/pending/`)
+
+O `pnpm db:migrate` aplica tudo o que está em `supabase/migrations/` e ainda não foi aplicado (`supabase db push`). Uma migração que só pode rodar depois do código publicado (a que remove o que o código antigo ainda usa) fica em `supabase/pending/`, fora do alcance dele, e é testada no PGlite (`packages/db/tests/migrations.test.ts`). Para promover:
+
+1. Publique o código (`git push` na `main`) e confira em produção.
+2. `git mv supabase/pending/<arquivo>.sql supabase/migrations/`, mantendo o número (ele precisa ser maior que o da última migração aplicada; se outra entrou antes, renumere).
+3. Ajuste o teste que lia o arquivo em `supabase/pending/` (passa a ser aplicado junto com as outras), rode `pnpm test` e `pnpm db:migrate`, e faça o commit.
+
+Hoje: `0039_leads_stage_cleanup.sql` (Pipeline Comercial), que leva as etapas antigas de `leads.stage` para `revisar`, restringe o check a `analisando`, `revisar`, `descartado`, `nao_contatar` e recria `close_deal` sem mexer em `leads.stage`.
+
 ## Backup
 
 Um `pg_dumpall` roda todo dia às 3h na VPS e guarda 14 dias em `/root/backups/supa-sharken/` (script `/root/backups/supa-sharken.sh`). Cobre só o banco; os arquivos do Storage ficam no volume do MinIO do serviço.

@@ -267,4 +267,38 @@ describe('migrações', () => {
     const ev = await old.query<{ data: { kind: string; link_id: string } }>(`select data from events where type = 'material_aberto' and lead_id = '${id}'`);
     expect(ev.rows).toEqual([{ data: { kind: 'pagina', link_id: lid } }]);
   });
+
+  it('0039 (pendente): leva as etapas antigas para revisar, recusa-as depois e close_deal não mexe em leads.stage', async () => {
+    const pg = await migrated();
+    await pg.query(`insert into leads (place_id, name, stage) values ('o1', 'x', 'pagina'), ('o2', 'x', 'crm'), ('o3', 'x', 'vendido'), ('o4', 'x', 'descartado')`);
+    await pg.exec(readFileSync(join(dir, '../pending/0039_leads_stage_cleanup.sql'), 'utf8'));
+
+    const old = await pg.query<{ place_id: string; stage: string }>(`select place_id, stage from leads where place_id like 'o%' order by place_id`);
+    expect(old.rows).toEqual([
+      { place_id: 'o1', stage: 'revisar' },
+      { place_id: 'o2', stage: 'revisar' },
+      { place_id: 'o3', stage: 'revisar' },
+      { place_id: 'o4', stage: 'descartado' },
+    ]);
+    for (const stage of ['completar', 'pagina', 'video', 'crm', 'vendido', 'sem_interesse']) {
+      await expect(pg.query(`insert into leads (place_id, name, stage) values ('n-${stage}', 'x', '${stage}')`)).rejects.toThrow(/leads_stage_check/);
+    }
+
+    const lead = await pg.query<{ id: string }>(`insert into leads (place_id, name, stage) values ('cd', 'x', 'revisar') returning id`);
+    const leadId = lead.rows[0]!.id;
+    const contact = await pg.query<{ id: string }>(
+      `insert into contacts (name, phone_e164, origin, status, lead_id) values ('c', '5519981999001', 'manual', 'em_conversa', $1) returning id`,
+      [leadId],
+    );
+    await pg.query(`select close_deal($1::jsonb)`, [JSON.stringify({
+      contact_id: contact.rows[0]!.id,
+      client: { legal_name: 'Pet', document: '52998224725', contact_name: '', email: '', phone: '', address: '', location: '' },
+      service: { name: 'Site', kind: 'unico', amount_cents: 1000, start_date: '2026-11-29', notes: '' },
+      payment: { method: 'pix', first_due_date: '2026-11-30', cycle: null },
+    })]);
+    expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [leadId])).rows[0]!.stage).toBe('revisar');
+    expect((await pg.query<{ status: string }>(`select status from contacts where id = $1`, [contact.rows[0]!.id])).rows[0]!.status).toBe('fechado');
+    const ev = await pg.query<{ type: string }>(`select type from events where lead_id = $1 order by type`, [leadId]);
+    expect(ev.rows.map((r) => r.type)).toEqual(['contato_fechado', 'contrato_criado']);
+  });
 });
