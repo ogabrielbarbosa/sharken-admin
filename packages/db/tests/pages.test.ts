@@ -54,13 +54,13 @@ describe('expiresAt', () => {
 });
 
 describe('publishPage', () => {
-  it('cria a página, grava o link no lead e passa Página para Vídeo', async () => {
+  it('cria a página e só grava o link no lead, sem mudar a etapa', async () => {
     const id = await lead(wsA);
     const { page, url } = await publishPage(scopeDb(fakeDb(pg), wsA), { leadId: id, html: '<h1>Oi</h1>', title: 'Oi', expiresInHours: 24 });
     expect(url).toBe(`https://pages.sharkenapps.com/${page.id}`);
     expect(page.workspace_id).toBe(wsA);
     expect(page.expires_at).not.toBeNull();
-    expect(await leadRow(id)).toEqual({ stage: 'video', page_url: url });
+    expect(await leadRow(id)).toEqual({ stage: 'pagina', page_url: url });
   });
 
   it('em outra etapa só grava o link', async () => {

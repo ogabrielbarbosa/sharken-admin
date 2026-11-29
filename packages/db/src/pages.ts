@@ -1,6 +1,5 @@
-import type { Lead } from '@lps/domain';
 import type { Db } from './client';
-import { getLead, moveLead, updateLead } from './leads';
+import { getLead, updateLead } from './leads';
 import { requireWorkspace } from './scope';
 
 export type Page = {
@@ -49,11 +48,6 @@ function check<T>({ data, error }: { data: unknown; error: { message: string } |
   return data as T;
 }
 
-/** Grava o link no lead; quem está em Página passa para Vídeo, como ao colar o link no quadro. */
-async function linkToLead(db: Db, lead: Lead, url: string) {
-  if (lead.stage === 'pagina') await moveLead(db, lead, 'video', { page_url: url });
-  else await updateLead(db, lead.id, { page_url: url });
-}
 
 /**
  * Publica (ou, com `pageId`, troca o HTML de) uma página do lead e grava o link nele.
@@ -91,7 +85,8 @@ export async function publishPage(
     }).select(PAGE_COLUMNS).single());
   }
   const url = pageUrl(page.id);
-  await linkToLead(db, lead, url);
+  // Só grava o link: a etapa da Comercial muda quando o material é enviado.
+  await updateLead(db, lead.id, { page_url: url });
   return { page, url };
 }
 

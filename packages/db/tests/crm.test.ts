@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import type { Contact, ContactStatus } from '@lps/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { countBoxes, createContact, findContactByLid, findContactByPhone, getContact, listContacts, setContactStatus, updateContact } from '../src/contacts';
+import { countBoxes, createContact, searchLeads, findContactByLid, findContactByPhone, getContact, listContacts, setContactStatus, updateContact } from '../src/contacts';
 import { applyStatus, findPendingEcho, firstContactsToday, insertMessage, listMessages, markRead, markStalePending } from '../src/messages';
 import { fakeDb } from './fake-db';
 import { TEST_WORKSPACE_DEFAULTS } from './test-defaults';
@@ -257,6 +257,20 @@ describe('setContactStatus na Pipeline Comercial', () => {
     const c = await mk('fechado', { lead_id: leadId });
     await setContactStatus(db, c, 'nao_contatar', {}, by);
     expect((await entryOf(leadId))?.stage).toBe('ganho');
+  });
+});
+
+describe('searchLeads', () => {
+  it('traz a etapa da Comercial e deixa de fora quem está em análise ou descartado', async () => {
+    const ins = async (name: string, stage: string) => (await pg.query<{ id: string }>(
+      `insert into leads (place_id, name, stage) values ($1, $1, $2) returning id`, [name, stage])).rows[0]!.id;
+    const conversa = await ins('Buscavel Conversa', 'revisar');
+    await pg.query(`insert into pipeline_entries (workspace_id, pipeline, lead_id, stage) select workspace_id, 'comercial', id, 'em_conversa' from leads where id = $1`, [conversa]);
+    const semEntrada = await ins('Buscavel Sem Entrada', 'revisar');
+    await ins('Buscavel Analise', 'analisando');
+    await ins('Buscavel Descartado', 'descartado');
+    const found = await searchLeads(db, 'Buscavel');
+    expect(Object.fromEntries(found.map((l) => [l.id, l.comercial]))).toEqual({ [conversa]: 'em_conversa', [semEntrada]: null });
   });
 });
 

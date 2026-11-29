@@ -13,6 +13,8 @@ import {
   type Message,
   type PipelineColumn,
   batchName,
+  COMMERCIAL_STAGES,
+  type CommercialStage,
 } from '@lps/domain';
 import type { Db } from './client';
 import { fetchAll } from './fetch-all';
@@ -38,8 +40,11 @@ export type LeadSummary = {
   site_status: string | null;
   maps_url: string | null;
   name: string;
+  /** Coluna do quadro antigo (pela etapa do lead). */
   column: PipelineColumn;
   stage: LeadStage;
+  /** Etapa na Pipeline Comercial; null para quem ainda não entrou nela (ex.: em análise). */
+  comercial: CommercialStage | null;
   flow: Flow | null;
   score: number | null;
   city: string | null;
@@ -66,6 +71,13 @@ const SUMMARY_COLUMNS =
   'id, workspace_id, batch_id, name, stage, flow, score, city, business_type, phone_e164, phone_raw, website_url, instagram_url, instagram_media, page_url, loom_url, stage_changed_at, email, rating, reviews_count, site_status, maps_url, place_id, created_at';
 
 type SummaryRow = Pick<Lead, 'id' | 'batch_id' | 'name' | 'stage' | 'flow' | 'score' | 'city' | 'business_type' | 'phone_e164' | 'phone_raw' | 'website_url' | 'instagram_url' | 'instagram_media' | 'page_url' | 'loom_url' | 'stage_changed_at' | 'email' | 'rating' | 'reviews_count' | 'site_status' | 'maps_url' | 'place_id' | 'created_at'> & { workspace_id: string };
+
+/** Filtro de coluna do MCP: uma etapa da Comercial ou uma coluna do quadro antigo. `qualificado` é a da Comercial. */
+export type McpColumn = CommercialStage | PipelineColumn;
+export const MCP_COLUMNS = [...new Set<McpColumn>([...COMMERCIAL_STAGES.map((s) => s.key), ...PIPELINE_COLUMNS.map((c) => c.key)])];
+const commercialOf = (column?: McpColumn): CommercialStage | null =>
+  COMMERCIAL_STAGES.find((s) => s.key === column)?.key ?? null;
+const legacyStages = (column: McpColumn): LeadStage[] => PIPELINE_COLUMNS.find((c) => c.key === column)?.stages ?? [];
 
 /** Restringe ao workspace pedido (id ou slug) ou devolve todos os acessíveis; pedido fora do acesso → []. */
 export function workspaceFilter(access: Access, workspace?: string): string[] {
@@ -121,6 +133,17 @@ async function contactCounts(db: Db, ids: string[], leadIds: string[]): Promise<
   return counts;
 }
 
+/** Etapa de cada lead na Comercial, só nos workspaces acessíveis. */
+async function entriesOf(db: Db, ids: string[], leadIds: string[]): Promise<Map<string, CommercialStage>> {
+  const stages = new Map<string, CommercialStage>();
+  for (const part of chunks(leadIds)) {
+    const rows = check<{ lead_id: string; stage: CommercialStage }[]>(await db.from('pipeline_entries').select('lead_id, stage')
+      .in('workspace_id', ids).eq('pipeline', 'comercial').in('lead_id', part));
+    for (const r of rows) stages.set(r.lead_id, r.stage);
+  }
+  return stages;
+}
+
 /** Batches em que cada lead aparece, só nos workspaces acessíveis. */
 async function batchesOf(db: Db, ids: string[], leadIds: string[]): Promise<Map<string, { id: string; label: string; source: string }[]>> {
   const links: { lead_id: string; batch_id: string }[] = [];
@@ -143,7 +166,8 @@ async function batchesOf(db: Db, ids: string[], leadIds: string[]): Promise<Map<
 }
 
 async function summarize(db: Db, access: Access, ids: string[], rows: SummaryRow[]): Promise<LeadSummary[]> {
-  const [counts, batches] = await Promise.all([contactCounts(db, ids, rows.map((r) => r.id)), batchesOf(db, ids, rows.map((r) => r.id))]);
+  const leadIds = rows.map((r) => r.id);
+  const [counts, batches, entries] = await Promise.all([contactCounts(db, ids, leadIds), batchesOf(db, ids, leadIds), entriesOf(db, ids, leadIds)]);
   return rows.map((r) => ({
     id: r.id,
     workspace: nameOf(access, r.workspace_id),
@@ -158,6 +182,7 @@ async function summarize(db: Db, access: Access, ids: string[], rows: SummaryRow
     name: r.name,
     column: columnOf(r.stage),
     stage: r.stage,
+    comercial: entries.get(r.id) ?? null,
     flow: r.flow,
     score: r.score,
     city: r.city,
@@ -233,26 +258,37 @@ export async function mcpGetBatch(
 export async function mcpListLeads(
   db: Db,
   access: Access,
-  o: { batchId?: string; noBatch?: boolean; column?: PipelineColumn; workspace?: string; search?: string; limit?: number; cursor?: string },
+  o: { batchId?: string; noBatch?: boolean; column?: McpColumn; workspace?: string; search?: string; limit?: number; cursor?: string },
 ): Promise<{ leads: LeadSummary[]; next: string | null }> {
   const ids = workspaceFilter(access, o.workspace);
   if (!ids.length) return { leads: [], next: null };
   const limit = clamp(o.limit, LIST_LIMIT, LIST_MAX);
   const offset = decodeCursor(o.cursor);
   const term = cleanSearch(o.search);
+  const commercial = commercialOf(o.column);
   if (o.batchId) {
     // Os leads do batch vêm pela ligação lead–batch (um lead pode estar em vários); o resto é filtrado aqui.
-    const stages = o.column ? PIPELINE_COLUMNS.find((c) => c.key === o.column)?.stages ?? [] : null;
+    const stages = o.column && !commercial ? legacyStages(o.column) : null;
     const plain = (v: string | null) => (v ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    const all = (await batchRows(db, ids, o.batchId))
+    let all = (await batchRows(db, ids, o.batchId))
       .filter((r) => !stages || stages.includes(r.stage))
       .filter((r) => !term || plain(r.name).includes(plain(term)) || plain(r.city).includes(plain(term)));
+    if (commercial) {
+      const entries = await entriesOf(db, ids, all.map((r) => r.id));
+      all = all.filter((r) => entries.get(r.id) === commercial);
+    }
     const { items, next } = page(all.slice(offset, offset + limit + 1), offset, limit);
     return { leads: await summarize(db, access, ids, items), next };
   }
-  let query = db.from('leads').select(o.noBatch ? `${SUMMARY_COLUMNS}, found:batch_leads(batch_id)` : SUMMARY_COLUMNS).in('workspace_id', ids);
+  const select = [
+    SUMMARY_COLUMNS,
+    ...(o.noBatch ? ['found:batch_leads(batch_id)'] : []),
+    ...(commercial ? ['entry:pipeline_entries!inner(stage)'] : []),
+  ].join(', ');
+  let query = db.from('leads').select(select).in('workspace_id', ids);
   if (o.noBatch) query = query.is('found', null);
-  if (o.column) query = query.in('stage', PIPELINE_COLUMNS.find((c) => c.key === o.column)?.stages ?? []);
+  if (commercial) query = query.eq('entry.pipeline', 'comercial').eq('entry.stage', commercial);
+  else if (o.column) query = query.in('stage', legacyStages(o.column));
   if (term) query = query.or(`name.ilike.%${term}%,city.ilike.%${term}%`);
   const rows = check<SummaryRow[]>((await query
     .order('score', { ascending: false, nullsFirst: false }).order('id').range(offset, offset + limit)) as never);
@@ -264,7 +300,7 @@ export async function mcpGetLead(
   db: Db,
   access: Access,
   leadId: string,
-): Promise<{ lead: Lead; workspace: string; assets: LeadAsset[]; contacts: Contact[]; batches: { id: string; label: string }[]; history: { created_at: string; type: string; data: unknown }[] } | null> {
+): Promise<{ lead: Lead; workspace: string; comercial: CommercialStage | null; assets: LeadAsset[]; contacts: Contact[]; batches: { id: string; label: string }[]; history: { created_at: string; type: string; data: unknown }[] } | null> {
   const ids = workspaceFilter(access);
   if (!ids.length) return null;
   const lead = check<(Lead & { workspace_id: string }) | null>(await db.from('leads').select('*').in('workspace_id', ids).eq('id', leadId).maybeSingle());
@@ -273,7 +309,8 @@ export async function mcpGetLead(
   const contacts = check<Contact[]>(await db.from('contacts').select('*').in('workspace_id', ids).eq('lead_id', leadId).order('created_at'));
   const batches = ((await batchesOf(db, ids, [leadId])).get(leadId) ?? []).map(({ id, label }) => ({ id, label }));
   const history = check<{ created_at: string; type: string; data: unknown }[]>(await db.from('events').select('created_at, type, data').in('workspace_id', ids).eq('lead_id', leadId).order('created_at', { ascending: false }).limit(50));
-  return { lead, workspace: nameOf(access, lead.workspace_id), assets, contacts, batches, history };
+  const comercial = (await entriesOf(db, ids, [leadId])).get(leadId) ?? null;
+  return { lead, workspace: nameOf(access, lead.workspace_id), comercial, assets, contacts, batches, history };
 }
 
 export async function mcpListChats(

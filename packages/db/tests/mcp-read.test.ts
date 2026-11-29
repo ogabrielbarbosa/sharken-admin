@@ -45,6 +45,9 @@ async function seed(slug: 'sharken' | 'primo', workspaceId: string): Promise<Ws>
       [batch, `${slug}-${stage}`, `${slug} ${stage}`, stage, media, workspaceId],
     )).id;
   }
+  for (const [stage, commercial] of [['revisar', 'novo_lead'], ['completar', 'qualificado'], ['crm', 'em_conversa'], ['descartado', 'perdido']]) {
+    await pg.query(`insert into pipeline_entries (workspace_id, pipeline, lead_id, stage) values ($1, 'comercial', $2, $3)`, [workspaceId, leads[stage], commercial]);
+  }
   await pg.query(
     `insert into lead_assets (lead_id, kind, body, status, workspace_id) values ($1, 'texto', 'pronto', 'pronto', $2), ($1, 'texto', 'extraindo', 'extraindo', $2)`,
     [leads.completar, workspaceId],
@@ -164,17 +167,35 @@ describe('mcpGetBatch', () => {
     });
     expect(got!.columns.pronto[0].contacts).toBe(1);
     expect(got!.columns.novo[0].contacts).toBe(0);
+    expect(got!.columns.pronto[0].comercial).toBe('em_conversa');
+    expect(got!.columns.novo[0].comercial).toBe('novo_lead');
   });
 });
 
 describe('mcpListLeads', () => {
-  it('coluna qualificado traz só completar, com has_instagram_media', async () => {
+  it('coluna qualificado é a etapa da Comercial, com has_instagram_media', async () => {
     const { leads } = await mcpListLeads(db, onlySharken, { column: 'qualificado' });
-    expect(leads.map((l) => [l.id, l.stage, l.column, l.has_instagram_media])).toEqual([
+    expect(leads.map((l) => [l.id, l.stage, l.comercial, l.has_instagram_media])).toEqual([
       [ws.sharken.leads.completar, 'completar', 'qualificado', true],
     ]);
     const all = await mcpListLeads(db, onlySharken, {});
     expect(all.leads.filter((l) => l.has_instagram_media).map((l) => l.id)).toEqual([ws.sharken.leads.completar]);
+  });
+
+  it('devolve a etapa da Comercial (null sem entrada) e filtra por ela', async () => {
+    const extra = (await one<{ id: string }>(
+      `insert into leads (place_id, name, stage, workspace_id) values ('sem-entrada', 'sharken sem entrada', 'analisando', $1) returning id`, [ws.sharken.id])).id;
+    const all = await mcpListLeads(db, onlySharken, {});
+    const byId = Object.fromEntries(all.leads.map((l) => [l.id, l.comercial]));
+    expect(byId[ws.sharken.leads.revisar]).toBe('novo_lead');
+    expect(byId[ws.sharken.leads.crm]).toBe('em_conversa');
+    expect(byId[extra]).toBeNull();
+    expect((await mcpListLeads(db, onlySharken, { column: 'em_conversa' })).leads.map((l) => [l.id, l.stage])).toEqual([[ws.sharken.leads.crm, 'crm']]);
+    expect((await mcpListLeads(db, onlySharken, { column: 'perdido', batchId: ws.sharken.batch })).leads.map((l) => l.id)).toEqual([ws.sharken.leads.descartado]);
+    expect((await mcpListLeads(db, onlySharken, { column: 'ganho' })).leads).toEqual([]);
+    // As colunas antigas do quadro seguem valendo.
+    expect((await mcpListLeads(db, onlySharken, { column: 'pronto' })).leads.map((l) => l.id)).toEqual([ws.sharken.leads.crm]);
+    await pg.query(`delete from leads where id = $1`, [extra]);
   });
 
   it('pagina com cursor opaco', async () => {
@@ -201,8 +222,10 @@ describe('mcpGetLead', () => {
     expect(got?.lead.id).toBe(ws.sharken.leads.completar);
     expect(got?.assets.map((a) => a.status)).toEqual(['pronto']);
     expect(got?.contacts).toEqual([]);
+    expect(got?.comercial).toBe('qualificado');
     const crm = await mcpGetLead(db, onlySharken, ws.sharken.leads.crm);
     expect(crm?.contacts.map((c) => c.id)).toEqual([ws.sharken.contact]);
+    expect(crm?.comercial).toBe('em_conversa');
   });
 });
 

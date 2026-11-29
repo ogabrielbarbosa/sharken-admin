@@ -74,6 +74,17 @@ describe('batch do lead', () => {
     const edits = (await listEvents(db, id)).filter((e) => e.type === 'dados_editados');
     expect(edits.map((e) => e.data)).toEqual(expect.arrayContaining([expect.objectContaining({ campo: 'batch', de: 'um · SJC', para: 'dois · SJC', por: by })]));
   });
+  it('trocar o batch e editar a ficha não mexem na etapa da Comercial', async () => {
+    const b1 = await batch('comercial');
+    const { id } = await create({ name: 'Na pipeline', website_url: 'na-pipeline.com.br' });
+    await updateLead(db, id, { stage: 'revisar' });
+    await pg.query(`insert into pipeline_entries (workspace_id, pipeline, lead_id, stage) select workspace_id, 'comercial', id, 'negociacao' from leads where id = $1`, [id]);
+    expect(await setLeadBatch(db, id, b1, by)).toEqual({});
+    expect(await saveLeadField(db, id, 'name', 'Na pipeline 2', by)).toEqual({});
+    await saveLeadNote(db, id, 'comment', 'oi', by);
+    expect((await pg.query(`select stage from pipeline_entries where lead_id = $1`, [id])).rows).toEqual([{ stage: 'negociacao' }]);
+    expect((await listEvents(db, id)).filter((e) => e.type === 'pipeline_etapa')).toEqual([]);
+  });
   it('sair de um batch em que foi reencontrado não mexe no de origem', async () => {
     const [b1, b2] = [await batch('origem'), await batch('outro')];
     const { id } = await create({ name: 'Dois', website_url: 'dois.com.br' }, b1);

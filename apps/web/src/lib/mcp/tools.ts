@@ -7,11 +7,13 @@ import {
   mcpListBatches,
   mcpListChats,
   mcpListLeads,
+  MCP_COLUMNS,
   type Access,
+  type McpColumn,
   type Db,
   type LeadSummary,
 } from '@lps/db';
-import { batchName, buildBriefing, describeEvent, PIPELINE_COLUMNS, type Contact, type Lead, type LeadAsset, type Message, type PipelineColumn } from '@lps/domain';
+import { batchName, buildBriefing, describeEvent, type CommercialStage, type Contact, type Lead, type LeadAsset, type Message } from '@lps/domain';
 import { wrapExternal } from './external';
 import { imageBlocks, leadImageSources, type McpContent } from './images';
 
@@ -121,10 +123,11 @@ function contactView(c: Contact) {
   };
 }
 
-function leadView(lead: Lead, workspace: string, assets: LeadAsset[], contacts: Contact[], signed: Map<string, string>) {
+function leadView(lead: Lead, workspace: string, comercial: CommercialStage | null, assets: LeadAsset[], contacts: Contact[], signed: Map<string, string>) {
   return {
     ...lead,
     workspace,
+    comercial,
     material: assets.map((a) => ({
       id: a.id,
       kind: a.kind,
@@ -152,7 +155,7 @@ function messageView(m: Message, signed: Map<string, string>) {
   return m.direction === 'nota' ? { ...base, note: m.body } : { ...base, body: m.body };
 }
 
-const COLUMN_KEYS = PIPELINE_COLUMNS.map((c) => c.key) as [PipelineColumn, ...PipelineColumn[]];
+const COLUMN_KEYS = MCP_COLUMNS as [McpColumn, ...McpColumn[]];
 const limit = (max: number) => z.number().int().min(1).max(max).optional();
 
 export function registerTools(server: McpServer, { db, access }: Ctx): void {
@@ -182,7 +185,7 @@ export function registerTools(server: McpServer, { db, access }: Ctx): void {
 
   server.registerTool('ver_batch', {
     title: 'Ver batch',
-    description: 'Um batch e seus leads agrupados por coluna do quadro, cada lead em resumo.',
+    description: 'Um batch e seus leads agrupados por coluna do quadro antigo, cada lead em resumo, com a etapa na Pipeline Comercial (`comercial`).',
     inputSchema: z.object({ batch_id: z.string() }),
     annotations: READ_ONLY,
   }, safe(async ({ batch_id }) => {
@@ -201,7 +204,7 @@ export function registerTools(server: McpServer, { db, access }: Ctx): void {
 
   server.registerTool('listar_leads', {
     title: 'Listar leads',
-    description: 'Todos os leads em resumo (com ou sem batch), do maior score para o menor: contatos, links (Google, Instagram, site), nota, etapa, fonte e os batches em que cada um aparece. Filtra por batch, só os sem batch, coluna do quadro, workspace e busca no nome/cidade. Para ver um lead inteiro, use ver_lead. Use `cursor` (o `next` da resposta anterior) para a próxima página.',
+    description: 'Todos os leads em resumo (com ou sem batch), do maior score para o menor: contatos, links (Google, Instagram, site), nota, etapa do lead (`stage`), etapa na Pipeline Comercial (`comercial`, null se ainda não entrou), fonte e os batches em que cada um aparece. Filtra por batch, só os sem batch, coluna (uma etapa da Comercial: novo_lead, tentando_contato, em_conversa, qualificado, material_enviado, negociacao, ganho, perdido; ou uma coluna do quadro antigo: novo, pagina, video, pronto, descartados), workspace e busca no nome/cidade. Para ver um lead inteiro, use ver_lead. Use `cursor` (o `next` da resposta anterior) para a próxima página.',
     inputSchema: z.object({
       batch_id: z.string().optional().describe('só os leads deste batch'),
       sem_batch: z.boolean().optional().describe('true: só os leads que não estão em nenhum batch'),
@@ -220,18 +223,18 @@ export function registerTools(server: McpServer, { db, access }: Ctx): void {
 
   server.registerTool('ver_lead', {
     title: 'Ver lead',
-    description: 'Tudo do lead, com ou sem batch: dados, análise, avaliações, site, Instagram, fotos, material enviado, contatos ligados, batches, histórico e o briefing em Markdown para montar a página. Links de imagens do material são temporários (não usar na página).',
+    description: 'Tudo do lead, com ou sem batch: dados, etapa na Pipeline Comercial (`comercial`), análise, avaliações, site, Instagram, fotos, material enviado, contatos ligados, batches, histórico e o briefing em Markdown para montar a página. Links de imagens do material são temporários (não usar na página).',
     inputSchema: z.object({ lead_id: z.string() }),
     annotations: READ_ONLY,
   }, safe(async ({ lead_id }) => {
     if (!isUuid(lead_id)) return notFound();
     const found = await mcpGetLead(db, access, lead_id);
     if (!found) return notFound();
-    const { lead, workspace, assets, contacts, batches = [], history = [] } = found;
+    const { lead, workspace, comercial = null, assets, contacts, batches = [], history = [] } = found;
     const signed = await signedUrls(db, 'lead-assets', materialPaths(assets));
     const briefing = buildBriefing(lead, assets, (p) => signed.get(p) ?? null);
     const data = JSON.stringify(prepare({
-      ...leadView(lead, workspace, assets, contacts, signed),
+      ...leadView(lead, workspace, comercial, assets, contacts, signed),
       batches,
       // Pode trazer texto de terceiros (nomes, endereços): vai marcado como externo.
       history: history.map((e) => ({ at: e.created_at, event: wrapExternal(clip(describeEvent(e))) })),

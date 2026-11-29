@@ -103,6 +103,53 @@ describe('possíveis duplicados', () => {
   });
 });
 
+describe('juntar leads com entrada na Comercial', () => {
+  let n = 0;
+  async function pair(): Promise<[string, string]> {
+    const b = await batch(`juntar-${++n}`);
+    const { ids: [a] } = await importLeads(db, [base(b, { name: `Antigo ${n}`, instagram_url: `https://instagram.com/antigo${n}` })]);
+    await pg.query(`update leads set created_at = now() - interval '1 day' where id = $1`, [a]);
+    const { ids: [bb] } = await importLeads(db, [base(b, { name: `Novo ${n}`, instagram_url: `https://instagram.com/novo${n}` })]);
+    return [a!, bb!];
+  }
+  const entry = (leadId: string, stage: string) => pg.query(
+    `insert into pipeline_entries (workspace_id, pipeline, lead_id, stage) select workspace_id, 'comercial', id, $2 from leads where id = $1`, [leadId, stage]);
+  const entryOf = async (leadId: string) => (await pg.query<{ stage: string }>(`select stage from pipeline_entries where lead_id = $1`, [leadId])).rows.map((r) => r.stage);
+
+  it('os dois com entrada: fica a mais avançada', async () => {
+    const [a, b] = await pair();
+    await entry(a, 'em_conversa');
+    await entry(b, 'qualificado');
+    const { kept, removed } = await mergeLeads(db, a, b);
+    expect(kept).toBe(a);
+    expect(await entryOf(kept)).toEqual(['qualificado']);
+    expect(await entryOf(removed)).toEqual([]);
+  });
+
+  it('perdido conta como a menos avançada', async () => {
+    const [a, b] = await pair();
+    await entry(a, 'perdido');
+    await entry(b, 'novo_lead');
+    const { kept } = await mergeLeads(db, a, b);
+    expect(await entryOf(kept)).toEqual(['novo_lead']);
+  });
+
+  it('só o que sai tem entrada: ela passa para o que fica', async () => {
+    const [a, b] = await pair();
+    await entry(b, 'negociacao');
+    const { kept } = await mergeLeads(db, a, b);
+    expect(kept).toBe(a);
+    expect(await entryOf(kept)).toEqual(['negociacao']);
+  });
+
+  it('os links rastreados do material passam para o que fica', async () => {
+    const [a, b] = await pair();
+    await pg.query(`insert into material_links (workspace_id, lead_id, kind, url) select workspace_id, id, 'pagina', 'https://x.com' from leads where id = $1`, [b]);
+    const { kept } = await mergeLeads(db, a, b);
+    expect((await pg.query(`select 1 from material_links where lead_id = $1`, [kept])).rows).toHaveLength(1);
+  });
+});
+
 describe('variações salvas', () => {
   it('acha pelo texto parecido e troca ao salvar de novo', async () => {
     await saveSearchTerm(db, 'nicho', 'Lente dental', ['lentes de contato dental', 'lentes dentais', 'facetas']);

@@ -224,6 +224,13 @@ describe('/api/mcp', () => {
     expect(mocks.mcpListLeads).toHaveBeenCalledWith(expect.anything(), access, expect.objectContaining({ limit: 120 }));
   });
 
+  it('listar_leads aceita a etapa da Comercial na coluna', async () => {
+    mocks.mcpListLeads.mockResolvedValue({ leads: [], next: null });
+    const r = await call('listar_leads', { coluna: 'material_enviado' });
+    expect(r.isError).toBeFalsy();
+    expect(mocks.mcpListLeads).toHaveBeenCalledWith(expect.anything(), access, expect.objectContaining({ column: 'material_enviado' }));
+  });
+
   it('lista de terceiros dentro do lead sai cortada com aviso', async () => {
     mocks.mcpGetLead.mockResolvedValue({
       workspace: 'Gabriel',

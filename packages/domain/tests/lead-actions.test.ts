@@ -23,8 +23,9 @@ it('traduz os eventos para o histórico', () => {
 });
 
 it('descreve a etapa da Comercial e a abertura do material', () => {
-  expect(describeEvent({ type: 'pipeline_etapa', data: { from: 'em_conversa', to: 'material_enviado', automatico: true } })).toBe('Comercial: de Em conversa para Material enviado (automático)');
-  expect(describeEvent({ type: 'pipeline_etapa', data: { from: null, to: 'novo_lead', automatico: false } })).toBe('Comercial: entrou em Novo lead');
-  expect(describeEvent({ type: 'material_aberto', data: { kind: 'video' } })).toBe('O lead abriu o vídeo');
-  expect(describeEvent({ type: 'material_aberto', data: { kind: 'pagina' } })).toBe('O lead abriu a página do material');
+  expect(describeEvent({ type: 'pipeline_etapa', data: { from: 'novo_lead', to: 'tentando_contato', automatico: true } })).toBe('Pipeline: Novo lead → Tentando contato (automático)');
+  expect(describeEvent({ type: 'pipeline_etapa', data: { from: 'em_conversa', to: 'material_enviado', automatico: false } })).toBe('Pipeline: Em conversa → Material enviado');
+  expect(describeEvent({ type: 'pipeline_etapa', data: { from: null, to: 'novo_lead', automatico: true } })).toBe('Pipeline: entrou em Novo lead (automático)');
+  expect(describeEvent({ type: 'material_aberto', data: { kind: 'video' } })).toBe('Abriu o vídeo');
+  expect(describeEvent({ type: 'material_aberto', data: { kind: 'pagina' } })).toBe('Abriu a página');
 });

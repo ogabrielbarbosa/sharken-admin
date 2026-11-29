@@ -65,7 +65,7 @@ export function registerPageTools(server: McpServer, { readDb, writeDb, access, 
     title: 'Publicar página do lead',
     description:
       'Publica um HTML completo (documento único, CSS/JS embutidos ou de CDN, imagens por link) como a página do lead em ' +
-      'pages.sharkenapps.com/<id>, grava o link no lead (Página passa para Vídeo no quadro) e devolve o link. ' +
+      'pages.sharkenapps.com/<id>, grava o link no lead (sem mudar a etapa) e devolve o link. ' +
       'Para corrigir uma página já publicada, passe `pagina_id`: o link continua o mesmo. ' +
       `Limite de ${MAX_PAGE_HTML.toLocaleString('pt-BR')} caracteres; não embuta imagens em base64, use os links permanentes de ver_imagens_do_lead. ` +
       'Página grande ou já salva em arquivo: use preparar_upload_da_pagina, que sobe o arquivo sem redigitar o HTML.',
@@ -98,7 +98,7 @@ export function registerPageTools(server: McpServer, { readDb, writeDb, access, 
     description:
       'Para páginas grandes (ou quando o HTML já está num arquivo): devolve um link de upload e o comando `curl` para ' +
       'subir o arquivo HTML direto, sem colar o conteúdo numa chamada. O envio publica em pages.sharkenapps.com/<id>, ' +
-      'grava o link no lead (Página passa para Vídeo) e responde o endereço. O link de upload vale 30 minutos; reenviar ' +
+      'grava o link no lead (sem mudar a etapa) e responde o endereço. O link de upload vale 30 minutos; reenviar ' +
       'com ele troca o HTML da mesma página. Com `pagina_id`, troca o HTML de uma página já publicada mantendo o link.',
     inputSchema: z.object({
       lead_id: z.string(),

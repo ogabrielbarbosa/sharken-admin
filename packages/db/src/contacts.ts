@@ -1,4 +1,4 @@
-import { canSetStatus, canTransition, OPT_OUT_LOST_REASON, phoneMatchCandidates, type ChatState, type Contact, type ContactStatus, type Lead } from '@lps/domain';
+import { canSetStatus, canTransition, OPT_OUT_LOST_REASON, phoneMatchCandidates, type ChatState, type CommercialStage, type Contact, type ContactStatus, type Lead } from '@lps/domain';
 import type { Db } from './client';
 import { workspaceOf } from './scope';
 import { getLead, logEvent, moveLead } from './leads';
@@ -322,19 +322,23 @@ export async function addContactToLead(db: Db, leadId: string, input: { name: st
   return created;
 }
 
-export type LeadOption = { id: string; name: string; city: string | null; stage: Lead['stage']; batch_id: string | null };
+/** `comercial`: etapa na Pipeline Comercial; null para quem ainda não entrou nela. */
+export type LeadOption = { id: string; name: string; city: string | null; stage: Lead['stage']; batch_id: string | null; comercial: CommercialStage | null };
 
-/** Busca de lead pelo nome, para ligar um contato. */
 export async function searchLeads(db: Db, term: string, limit = 8): Promise<LeadOption[]> {
   const clean = term.replace(/[,()%*"\\]/g, ' ').trim();
   if (clean.length < 2) return [];
   const { data, error } = await db
     .from('leads')
-    .select('id, name, city, stage, batch_id')
+    .select('id, name, city, stage, batch_id, entries:pipeline_entries(stage)')
+    .eq('entries.pipeline', 'comercial')
     .ilike('name', `%${clean}%`)
-    .not('stage', 'in', '(analisando,descartado)')
+    .neq('stage', 'analisando')
+    .neq('stage', 'descartado')
     .order('stage_changed_at', { ascending: false })
     .limit(limit);
   if (error) throw new Error(error.message);
-  return data as LeadOption[];
+  // `unique (pipeline, lead_id)` não é único só no lead: o PostgREST devolve uma lista (de no máximo um).
+  type Row = Omit<LeadOption, 'comercial'> & { entries: { stage: CommercialStage }[] | { stage: CommercialStage } | null };
+  return (data as unknown as Row[]).map(({ entries, ...lead }) => ({ ...lead, comercial: (Array.isArray(entries) ? entries[0] : entries)?.stage ?? null }));
 }
