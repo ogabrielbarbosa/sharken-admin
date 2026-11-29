@@ -49,6 +49,7 @@ export function materialText(lead: Pick<Lead, 'name'>, links: { pagina?: string;
   return template
     .split('\n')
     .filter((line) => kinds.every((k) => !line.includes(MATERIAL_FIELD[k]) || links[k]))
-    .map((line) => kinds.reduce((l, k) => l.replace(MATERIAL_FIELD[k], links[k] ?? ''), line.replace('[nome do negócio]', lead.name)))
+    // Replacer em função: um $ no nome ou no link não vira padrão de substituição.
+    .map((line) => kinds.reduce((l, k) => l.replace(MATERIAL_FIELD[k], () => links[k] ?? ''), line.replace('[nome do negócio]', () => lead.name)))
     .join('\n');
 }

@@ -1,4 +1,4 @@
-import { LEADS_PAGE, listAllLeads, listBatches, listLeads, NO_BATCH, type LeadListRow } from '@lps/db';
+import { commercialStagesOf, LEADS_PAGE, listAllLeads, listBatches, listLeads, NO_BATCH, type LeadListRow } from '@lps/db';
 import { applyReviewFilter, countByOption, isFiltering, parseReviewFilter, serializeReviewFilter, type Lead } from '@lps/domain';
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Phone, Plus, Star, Users } from 'lucide-react';
 import { redirect } from 'next/navigation';
@@ -52,7 +52,7 @@ function Arriving({ leads, searching, quantity, phase }: { leads: Lead[]; search
 
 /**
  * Batch em tabela: os leads que ele encontrou, com a etapa de cada um na Comercial, e a seleção para descartar.
- * Com filtro de triagem ligado, a tabela mostra só os leads em Novo lead (`revisar`) que passam nele, na ordem do filtro.
+ * O filtro de triagem vale só para os leads em Novo lead na Comercial: com ele ligado, a tabela mostra os que passam, na ordem do filtro.
  */
 export default async function BatchPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Record<string, string | undefined>> }) {
   const { id } = await params;
@@ -67,7 +67,8 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
 
   const [all, batches] = await Promise.all([listLeads(db, id), listBatches(db)]);
   const now = new Date();
-  const toReview = all.filter((l) => l.stage === 'revisar');
+  const commercial = await commercialStagesOf(db, all.map((l) => l.id));
+  const toReview = all.filter((l) => commercial.get(l.id) === 'novo_lead');
   const analyzing = all.filter((l) => l.stage === 'analisando');
   const reviewed = applyReviewFilter(toReview, filter, now);
   const filtering = isFiltering(filter);

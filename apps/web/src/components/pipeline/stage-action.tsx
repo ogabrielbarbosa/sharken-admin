@@ -12,12 +12,12 @@ export function withNotice(href: string, text: string): string {
   return `${href}${href.includes('?') ? '&' : '?'}aviso=${encodeURIComponent(text)}`;
 }
 
+export type StageNotice = { tone: 'error' | 'warning'; text: string };
+
 /**
  * Roda uma ação de etapa e guarda o aviso. Com `closeHref` (modais), um lead que já mudou de etapa
  * fecha o modal e leva o aviso ao quadro pela URL, porque o modal pode ser trocado por outro na recarga.
  */
-export type StageNotice = { tone: 'error' | 'warning'; text: string };
-
 export function useStageAction(closeHref?: string) {
   const router = useRouter();
   const [pending, start] = useTransition();

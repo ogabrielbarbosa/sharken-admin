@@ -56,7 +56,10 @@ export async function materialLeadOf(db: Db, linkIds: string[]): Promise<string 
   return leads.length === 1 ? leads[0]! : null;
 }
 
-/** Material saiu (WhatsApp ou email): grava o envio nos links e move a Comercial para Material enviado. */
+/**
+ * Material saiu (WhatsApp ou email): grava o envio nos links e move a Comercial para Material enviado.
+ * Só move quando algum link do lead foi gravado (ids de outro lead ou lista vazia não contam).
+ */
 export async function markMaterialSent(
   db: Db,
   leadId: string,
@@ -64,13 +67,14 @@ export async function markMaterialSent(
   ref: { messageId?: string; emailId?: string },
   by: string | null,
 ): Promise<void> {
-  if (linkIds.length) {
-    const { error } = await db
-      .from('material_links')
-      .update({ sent_at: new Date().toISOString(), message_id: ref.messageId ?? null, email_id: ref.emailId ?? null })
-      .in('id', linkIds)
-      .eq('lead_id', leadId);
-    if (error) throw new Error(error.message);
-  }
+  if (!linkIds.length) return;
+  const { data, error } = await db
+    .from('material_links')
+    .update({ sent_at: new Date().toISOString(), message_id: ref.messageId ?? null, email_id: ref.emailId ?? null })
+    .in('id', linkIds)
+    .eq('lead_id', leadId)
+    .select('id');
+  if (error) throw new Error(error.message);
+  if (!data?.length) return;
   await advanceEntry(db, leadId, 'material_enviado', by);
 }

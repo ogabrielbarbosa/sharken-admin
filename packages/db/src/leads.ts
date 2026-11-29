@@ -33,6 +33,17 @@ async function commercialStages(db: Db): Promise<Map<string, CommercialStage>> {
   return new Map(rows.map((r) => [r.lead_id, r.stage]));
 }
 
+/** Etapa na Pipeline Comercial dos leads dados (quem não entrou nela fica de fora do mapa). */
+export async function commercialStagesOf(db: Db, ids: string[]): Promise<Map<string, CommercialStage>> {
+  const out = new Map<string, CommercialStage>();
+  for (const part of chunks([...new Set(ids)])) {
+    const { data, error } = await db.from('pipeline_entries').select('lead_id, stage').eq('pipeline', 'comercial').in('lead_id', part);
+    if (error) throw new Error(error.message);
+    for (const r of data as { lead_id: string; stage: CommercialStage }[]) out.set(r.lead_id, r.stage);
+  }
+  return out;
+}
+
 /** Leads que não estão em nenhum batch, com a etapa de cada um e a da Comercial. */
 export async function listNoBatchStages(db: Db): Promise<{ id: string; stage: LeadStage; commercial: CommercialStage | null }[]> {
   const [leads, entries] = await Promise.all([
@@ -77,28 +88,6 @@ export async function listBatchStages(db: Db): Promise<{ batch_id: string; stage
   ]);
   const stageOf = new Map(leads.map((l) => [l.id, l.stage]));
   return links.flatMap((l) => (stageOf.has(l.lead_id) ? [{ batch_id: l.batch_id, stage: stageOf.get(l.lead_id)!, commercial: entries.get(l.lead_id) ?? null }] : []));
-}
-
-export type KnownFrom = { id: string; name?: string | null; location: string; business_type: string };
-
-/** Leads deste batch que já eram conhecidos, com os outros batches em que aparecem. */
-export async function listKnownLeads(db: Db, batchId: string): Promise<Record<string, KnownFrom[]>> {
-  const { data, error } = await db.from('batch_leads').select('lead_id').eq('batch_id', batchId).eq('already_known', true);
-  if (error) throw new Error(error.message);
-  const ids = (data as { lead_id: string }[]).map((r) => r.lead_id);
-  if (!ids.length) return {};
-  const others: { batch_id: string; lead_id: string }[] = [];
-  for (const part of chunks(ids)) {
-    const res = await db.from('batch_leads').select('batch_id, lead_id').in('lead_id', part);
-    if (res.error) throw new Error(res.error.message);
-    others.push(...(res.data as { batch_id: string; lead_id: string }[]).filter((r) => r.batch_id !== batchId));
-  }
-  const batchIds = [...new Set(others.map((o) => o.batch_id))];
-  const { data: batches } = batchIds.length ? await db.from('batches').select('id, name, location, business_type').in('id', batchIds) : { data: [] };
-  const byId = new Map(((batches ?? []) as KnownFrom[]).map((b) => [b.id, b]));
-  const out: Record<string, KnownFrom[]> = {};
-  for (const id of ids) out[id] = others.filter((o) => o.lead_id === id).flatMap((o) => (byId.has(o.batch_id) ? [byId.get(o.batch_id)!] : []));
-  return out;
 }
 
 export async function updateLead(db: Db, id: string, patch: Partial<Lead>) {

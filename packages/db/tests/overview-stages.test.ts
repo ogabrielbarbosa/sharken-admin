@@ -2,7 +2,7 @@ import type { PGlite } from '@electric-sql/pglite';
 import type { CommercialStage, LeadStage } from '@lps/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/client';
-import { listBatchStages, listNoBatchStages } from '../src/leads';
+import { commercialStagesOf, listBatchStages, listNoBatchStages } from '../src/leads';
 import { listOverviewLeads } from '../src/overview';
 import { migratedDb } from './migrated-db';
 
@@ -33,6 +33,11 @@ describe('etapa da Comercial nas listas', () => {
   it('listBatchStages traz a etapa da entrada, nula sem entrada', async () => {
     const rows = await listBatchStages(db);
     expect(rows.filter((r) => r.batch_id === batch).map((r) => r.commercial).sort()).toEqual(['em_conversa', 'novo_lead', null]);
+  });
+  it('commercialStagesOf traz a etapa só dos leads pedidos que têm entrada', async () => {
+    const map = await commercialStagesOf(db, [ids.novo!, ids.conversa!, ids.analisando!]);
+    expect(Object.fromEntries(map)).toEqual({ [ids.novo!]: 'novo_lead', [ids.conversa!]: 'em_conversa' });
+    expect((await commercialStagesOf(db, [])).size).toBe(0);
   });
   it('listNoBatchStages traz a etapa da entrada', async () => {
     const rows = await listNoBatchStages(db);

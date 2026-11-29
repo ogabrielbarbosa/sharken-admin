@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWhatsAppLink, renderMessage, selectFirstMessage, type MessageTemplates } from '../src/messages';
+import { buildWhatsAppLink, materialText, renderMessage, selectFirstMessage, type MessageTemplates } from '../src/messages';
 import { MESSAGES } from '@lps/config/messages';
 import { completeLead, improveLead } from './fixtures/leads';
 
@@ -60,5 +60,17 @@ describe('MESSAGES', () => {
   it('o primeiro contato renderiza sem link', () => {
     expect(selectFirstMessage(completeLead, MESSAGES, { signer: 'Gabriel' })).toContain('Aqui é o Gabriel');
     expect(selectFirstMessage(improveLead, MESSAGES, { signer: 'Gabriel' })).toContain('não funciona bem no celular');
+  });
+});
+
+describe('materialText', () => {
+  const tpl = 'Oi, [nome do negócio]!\nPágina: [link página]\nVídeo: [link vídeo]';
+  it('não interpreta $ do nome nem do link como padrão de substituição', () => {
+    expect(materialText({ name: "Bar $& $' $$" }, { pagina: 'https://x.test/$1', video: 'https://v.test/$&' }, tpl)).toBe(
+      "Oi, Bar $& $' $$!\nPágina: https://x.test/$1\nVídeo: https://v.test/$&",
+    );
+  });
+  it('tira a linha do material que falta', () => {
+    expect(materialText({ name: 'Pet' }, { pagina: 'https://x.test/p' }, tpl)).toBe('Oi, Pet!\nPágina: https://x.test/p');
   });
 });

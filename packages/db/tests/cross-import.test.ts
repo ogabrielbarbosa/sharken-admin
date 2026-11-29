@@ -4,7 +4,7 @@ import { PGlite } from '@electric-sql/pglite';
 import type { NewLead } from '@lps/domain';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { dismissDuplicate, listPossibleDuplicates, mergeLeads } from '../src/duplicates';
-import { addManualLead, importLeads, listKnownLeads, listLeads } from '../src/leads';
+import { addManualLead, importLeads, listLeads } from '../src/leads';
 import { createManualBatch, deleteBatch } from '../src/batches';
 import { scopeDb } from '../src/scope';
 import { findSearchTerm, saveSearchTerm } from '../src/search-terms';
@@ -66,9 +66,9 @@ describe('Instagram primeiro, Maps em cima', () => {
     const again = inMaps.find((l) => l.id === sorriso.id)!;
     expect(again).toMatchObject({ stage: 'pagina', place_id: 'P1', address: 'Rua A, 1', name: 'Clínica Sorriso', batch_id: insta });
     expect(Number(again.rating)).toBe(4.9);
-    const known = await listKnownLeads(db, maps);
-    expect(Object.keys(known)).toHaveLength(2);
-    expect(known[sorriso.id].map((b) => b.business_type)).toEqual(['lentes']);
+    const known = await pg.query<{ lead_id: string }>(`select lead_id from batch_leads where batch_id = $1 and already_known`, [maps]);
+    expect(known.rows).toHaveLength(2);
+    expect(known.rows.map((r) => r.lead_id)).toContain(sorriso.id);
     expect((await pg.query(`select 1 from leads where workspace_id = (select id from workspaces where slug = 'sharken')`)).rows).toHaveLength(3);
   });
 

@@ -94,8 +94,8 @@ export async function moveEntry(db: Db, leadId: string, to: CommercialStage, opt
   const moved = ((data as PipelineEntry[] | null) ?? [])[0];
   if (!moved) return requireEntry(db, leadId);
   await logStage(db, leadId, { from: entry.stage, to, by: opts.by, automatico: opts.automatico });
-  // Qualificado: o worker salva no R2 a foto de perfil e os posts do Instagram (pula quem não tem ou já salvou).
   if (!opts.automatico && CLOSED.includes(entry.stage)) await reopenContacts(db, leadId, opts.by);
+  // Qualificado: o worker salva no R2 a foto de perfil e os posts do Instagram (pula quem não tem ou já salvou).
   if (to === 'qualificado') await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: leadId }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${leadId}` });
   if (to === 'ganho') await syncContacts(db, leadId, 'fechado', opts.by);
   if (to === 'perdido') await syncContacts(db, leadId, 'perdido', opts.by);

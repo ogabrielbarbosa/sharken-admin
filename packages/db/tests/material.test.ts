@@ -87,6 +87,18 @@ describe('markMaterialSent', () => {
     expect((await links(id)).every((l) => l.sent_at !== null)).toBe(true);
     expect((await getEntry(db, id))?.stage).toBe('material_enviado');
   });
+
+  it('sem nenhum link do lead atualizado não move a entrada', async () => {
+    const id = await mkLead({ page: PAGE });
+    const other = await mkLead({ page: PAGE });
+    const r = await prepareMaterial(db, other, BASE);
+    if ('error' in r) throw new Error(r.error);
+    const before = (await getEntry(db, id))?.stage;
+    await markMaterialSent(db, id, r.linkIds, {}, owner);
+    await markMaterialSent(db, id, [], {}, owner);
+    expect((await getEntry(db, id))?.stage).toBe(before);
+    expect((await links(other)).every((l) => l.sent_at === null)).toBe(true);
+  });
 });
 
 describe('listSentMaterial e materialLeadOf', () => {
