@@ -66,7 +66,7 @@ create or replace function material_link_click(p_link uuid, p_count boolean) ret
 declare
   l material_links;
 begin
-  select * into l from material_links where id = p_link;
+  select * into l from material_links where id = p_link for update;
   if not found then return null; end if;
   if p_count then
     update material_links set clicks = clicks + 1, first_clicked_at = coalesce(first_clicked_at, now()), last_clicked_at = now() where id = p_link;
@@ -87,7 +87,7 @@ select l.workspace_id, 'comercial', l.id,
     when l.stage = 'crm' and exists (select 1 from contacts c where c.lead_id = l.id and c.status = 'fechado') then 'ganho'
     when l.stage in ('revisar', 'completar', 'pagina', 'video', 'crm') then 'novo_lead'
     when l.stage = 'vendido' then 'ganho'
-    else 'perdido'
+    when l.stage = 'sem_interesse' then 'perdido'
   end,
   l.responsible_id
 from leads l
