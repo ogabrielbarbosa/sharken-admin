@@ -1,5 +1,5 @@
 import { countBoxes, listBatches, listCharges, listDueActions, listEventsSince, listOverviewLeads, listRecentReplies, rowsFromEvents } from '@lps/db';
-import { batchName, buildPendencies, formatBRL, pendencyHref, summarizeCharges, summarizeResults, type Summary } from '@lps/domain';
+import { batchName, buildPendencies, commercialFunnel, formatBRL, pendencyHref, summarizeCharges, summarizeResults, type Summary } from '@lps/domain';
 import { AlarmClock, AlertTriangle, ArrowRight, BadgeDollarSign, Eye, Hourglass, Mail, MessageSquareReply, Send, Trophy, type LucideIcon } from 'lucide-react';
 import Link from 'next/link';
 import { Topbar } from '@/components/layout/topbar';
@@ -68,7 +68,7 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
   const t = results.totals;
   const finance = summarizeCharges(charges);
   const monthlyInvoiced = summarizeCharges(charges.filter((c) => new Date(c.created_at) >= since)).invoiced;
-  const pendencies = buildPendencies({ leads, crm: boxes, overdueCharges: charges.filter((c) => c.status === 'vencido').length });
+  const pendencies = buildPendencies({ leads: leads.map((l) => ({ batch_id: l.batch_id, commercial: l.commercial })), crm: boxes, overdueCharges: charges.filter((c) => c.status === 'vencido').length });
 
   const dayKey = (d: Date) => new Date(d.getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
   const days = Array.from({ length: period }, (_, i) => new Date(since.getTime() + i * DAY));
@@ -176,9 +176,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Pro
         </div>
 
         <Card className="p-5">
-          <h2 className="font-medium">Funil do processo</h2>
-          <p className="mb-4 text-sm text-muted-foreground">Leads que passaram por cada etapa, até o status no CRM, no período. A porcentagem compara com a etapa anterior.</p>
-          <Funnel steps={results.funnel} />
+          <h2 className="font-medium">Pipeline Comercial</h2>
+          <p className="mb-4 text-sm text-muted-foreground">Leads em cada etapa da Pipeline Comercial agora. A porcentagem é a parte do total que está na pipeline.</p>
+          <Funnel steps={commercialFunnel(leads.map((l) => l.commercial))} />
         </Card>
 
         {t.contacts === 0 ? (

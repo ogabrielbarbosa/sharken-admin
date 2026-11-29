@@ -1,4 +1,4 @@
-import { assertTransition, classifyLink, dedupeLeads, findMatch, keysOf, mergeIncoming, sharedPhonesOf, type Lead, type LeadStage, type NewLead } from '@lps/domain';
+import { assertTransition, classifyLink, dedupeLeads, findMatch, keysOf, mergeIncoming, sharedPhonesOf, type CommercialStage, type Lead, type LeadStage, type NewLead } from '@lps/domain';
 import type { Db } from './client';
 import { fetchAll } from './fetch-all';
 import { enqueueJob } from './jobs';
@@ -27,9 +27,19 @@ export async function getLeadsByIds(db: Db, ids: string[]): Promise<Lead[]> {
 /** "Leads sem batch": a linha fixa de Batches, com quadro próprio. */
 export const NO_BATCH = 'sem';
 
-/** Leads que não estão em nenhum batch, com a etapa de cada um. */
-export function listNoBatchStages(db: Db): Promise<{ id: string; stage: LeadStage }[]> {
-  return fetchAll((from, to) => db.from('leads').select('id, stage, found:batch_leads(batch_id)').is('found', null).order('id').range(from, to)) as unknown as Promise<{ id: string; stage: LeadStage }[]>;
+/** Etapa de cada lead na Pipeline Comercial (quem não entrou nela não aparece). */
+async function commercialStages(db: Db): Promise<Map<string, CommercialStage>> {
+  const rows = await fetchAll<{ lead_id: string; stage: CommercialStage }>((from, to) => db.from('pipeline_entries').select('lead_id, stage').eq('pipeline', 'comercial').order('lead_id').range(from, to));
+  return new Map(rows.map((r) => [r.lead_id, r.stage]));
+}
+
+/** Leads que não estão em nenhum batch, com a etapa de cada um e a da Comercial. */
+export async function listNoBatchStages(db: Db): Promise<{ id: string; stage: LeadStage; commercial: CommercialStage | null }[]> {
+  const [leads, entries] = await Promise.all([
+    fetchAll<{ id: string; stage: LeadStage }>((from, to) => db.from('leads').select('id, stage, found:batch_leads(batch_id)').is('found', null).order('id').range(from, to)),
+    commercialStages(db),
+  ]);
+  return leads.map((l) => ({ id: l.id, stage: l.stage, commercial: entries.get(l.id) ?? null }));
 }
 
 /** Ids dos leads que o batch encontrou (os novos e os que já eram conhecidos). */
@@ -58,14 +68,15 @@ export async function listKnownPlaceIds(db: Db, placeIds: string[]): Promise<Set
   return new Set((data as { place_id: string }[]).map((l) => l.place_id));
 }
 
-/** Etapa de cada lead em cada batch em que ele apareceu. */
-export async function listBatchStages(db: Db): Promise<{ batch_id: string; stage: LeadStage }[]> {
-  const [links, leads] = await Promise.all([
+/** Etapa de cada lead em cada batch em que ele apareceu, com a etapa dele na Pipeline Comercial. */
+export async function listBatchStages(db: Db): Promise<{ batch_id: string; stage: LeadStage; commercial: CommercialStage | null }[]> {
+  const [links, leads, entries] = await Promise.all([
     fetchAll<{ batch_id: string; lead_id: string }>((from, to) => db.from('batch_leads').select('batch_id, lead_id').order('batch_id').order('lead_id').range(from, to)),
     fetchAll<{ id: string; stage: LeadStage }>((from, to) => db.from('leads').select('id, stage').order('id').range(from, to)),
+    commercialStages(db),
   ]);
   const stageOf = new Map(leads.map((l) => [l.id, l.stage]));
-  return links.flatMap((l) => (stageOf.has(l.lead_id) ? [{ batch_id: l.batch_id, stage: stageOf.get(l.lead_id)! }] : []));
+  return links.flatMap((l) => (stageOf.has(l.lead_id) ? [{ batch_id: l.batch_id, stage: stageOf.get(l.lead_id)!, commercial: entries.get(l.lead_id) ?? null }] : []));
 }
 
 export type KnownFrom = { id: string; name?: string | null; location: string; business_type: string };

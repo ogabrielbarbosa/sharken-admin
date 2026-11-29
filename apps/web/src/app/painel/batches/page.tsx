@@ -1,5 +1,5 @@
 import { listBatches, listBatchStages, listNoBatchStages, NO_BATCH } from '@lps/db';
-import { BATCH_SOURCE_LABEL, batchName, batchSource, batchSourceDetail, PIPELINE_COLUMNS, PROFILE_BATCH_NICHE, summarizeBatch, type Batch, type LeadStage, type PipelineColumn } from '@lps/domain';
+import { BATCH_SOURCE_LABEL, batchName, batchSource, batchSourceDetail, COMMERCIAL_STAGES, PROFILE_BATCH_NICHE, summarizeBatch, type Batch, type CommercialStage } from '@lps/domain';
 import { ChevronRight, Copy, Layers, Map as MapIcon, Plus, RotateCcw } from 'lucide-react';
 import Link from 'next/link';
 import { NewBatchDrawer } from '@/components/batches/new-batch-drawer';
@@ -21,13 +21,13 @@ const STATUS: Record<Batch['status'], { label: string; tone: Tone; detail: strin
 };
 
 const NO_BATCH_HREF = `/painel/batches/${NO_BATCH}`;
-const ABBR: Record<PipelineColumn, string> = { novo: 'NOV', qualificado: 'QUA', pagina: 'PÁG', video: 'VÍD', pronto: 'PRO', descartados: 'DES' };
+const ABBR: Record<CommercialStage, string> = { novo_lead: 'NOV', tentando_contato: 'TEN', em_conversa: 'CON', qualificado: 'QUA', material_enviado: 'MAT', negociacao: 'NEG', ganho: 'GAN', perdido: 'PER' };
 
-/** Quantos leads há em cada coluna do quadro. */
-function StageCounts({ counts }: { counts: Record<PipelineColumn, number> }) {
+/** Quantos leads há em cada etapa da Comercial. */
+function StageCounts({ counts }: { counts: Record<CommercialStage, number> }) {
   return (
     <div className="flex gap-3">
-      {PIPELINE_COLUMNS.map((c) => (
+      {COMMERCIAL_STAGES.map((c) => (
         <span key={c.key} data-tip={c.label} className="text-center">
           <span className={`block text-sm tabular-nums ${counts[c.key] > 0 ? 'font-medium text-brand-light' : 'text-subtle-foreground'}`}>{counts[c.key]}</span>
           <span className="block font-mono text-[10px] text-muted-foreground">{ABBR[c.key]}</span>
@@ -37,8 +37,8 @@ function StageCounts({ counts }: { counts: Record<PipelineColumn, number> }) {
   );
 }
 
-/** `etapa` aceita a coluna (`qualificado`) ou um estágio (`revisar`, dos links da visão geral). */
-const columnFor = (etapa: string) => PIPELINE_COLUMNS.find((c) => c.key === etapa || c.stages.includes(etapa as LeadStage));
+/** `etapa` é uma etapa da Comercial (`novo_lead`, dos links da visão geral). */
+const columnFor = (etapa: string) => COMMERCIAL_STAGES.find((c) => c.key === etapa);
 
 export default async function BatchesPage({ searchParams }: { searchParams: Promise<{ novo?: string; fonte?: string; etapa?: string }> }) {
   const { novo, fonte, etapa } = await searchParams;
@@ -51,7 +51,7 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
     .filter((b) => !fonte || batchSource(b) === fonte)
     .filter((b) => {
       if (!column) return true;
-      return stages.some((s) => s.batch_id === b.id && column.stages.includes(s.stage));
+      return stages.some((s) => s.batch_id === b.id && s.commercial === column.key);
     })
     .map((batch) => ({ batch, summary: summarizeBatch(stages.filter((s) => s.batch_id === batch.id)) }));
 
@@ -104,7 +104,7 @@ export default async function BatchesPage({ searchParams }: { searchParams: Prom
               {rows.map(({ batch, summary }) => {
                 const status = STATUS[batch.status];
                 const href = `/painel/batches/${batch.id}`;
-                const started = PIPELINE_COLUMNS.some((c) => summary.counts[c.key] > 0);
+                const started = COMMERCIAL_STAGES.some((c) => summary.counts[c.key] > 0);
                 return (
                   <tr key={batch.id} className="group/row">
                     <td className="px-4 py-3 font-medium"><Link href={href}>{batchName(batch)}</Link></td>
