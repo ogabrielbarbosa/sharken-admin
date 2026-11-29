@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { canDiscard, canMoveManually, legacyStage, stageAfter } from '../src/pipelines';
+import { canDiscard, canMoveManually, isQualifiedOrLater, legacyStage, stageAfter } from '../src/pipelines';
 
 describe('pipelines', () => {
   it('primeiro envio só avança de novo_lead', () => {
@@ -50,5 +50,10 @@ describe('pipelines', () => {
     expect(canDiscard('analisando', null)).toBe(false);
     expect(canDiscard('descartado', 'perdido')).toBe(false);
     expect(canDiscard('nao_contatar', 'novo_lead')).toBe(false);
+  });
+  it('Qualificado ou depois: qualificado, material enviado, negociação e ganho', () => {
+    for (const s of ['qualificado', 'material_enviado', 'negociacao', 'ganho'] as const) expect(isQualifiedOrLater(s)).toBe(true);
+    for (const s of ['novo_lead', 'tentando_contato', 'em_conversa', 'perdido'] as const) expect(isQualifiedOrLater(s)).toBe(false);
+    expect(isQualifiedOrLater(null)).toBe(false);
   });
 });

@@ -222,6 +222,20 @@ describe('moveLead e a entrada', () => {
     expect((await getLead(db, analysing))?.stage).toBe('analisando');
   });
 
+  it('descartado que volta pela reanálise (analisando → revisar) traz a entrada de volta a novo_lead; perdido por outro motivo fica', async () => {
+    const id = await mkEntry('perdido', 'analisando');
+    await pg.query(`update pipeline_entries set lost_reason = $2 where lead_id = $1`, [id, DISCARD_REASON]);
+    await moveLead(db, { id, stage: 'analisando' }, 'revisar');
+    const back = await getEntry(db, id);
+    expect(back?.stage).toBe('novo_lead');
+    expect(back?.lost_reason).toBeNull();
+
+    const other = await mkEntry('perdido', 'analisando');
+    await pg.query(`update pipeline_entries set lost_reason = 'Sem verba' where lead_id = $1`, [other]);
+    await moveLead(db, { id: other, stage: 'analisando' }, 'revisar');
+    expect((await getEntry(db, other))?.stage).toBe('perdido');
+  });
+
   it('não contatar leva a entrada para perdido', async () => {
     const id = await mkEntry('em_conversa');
     await moveLead(db, { id, stage: 'revisar' }, 'nao_contatar');

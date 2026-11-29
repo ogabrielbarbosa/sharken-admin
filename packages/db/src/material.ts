@@ -78,3 +78,18 @@ export async function markMaterialSent(
   if (!data?.length) return;
   await advanceEntry(db, leadId, 'material_enviado', by);
 }
+
+const MATERIAL_LINK = /\/api\/m\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/gi;
+
+/**
+ * Links de material do workspace que aparecem no texto (`/api/m/<id>`) e ainda não foram enviados. Serve ao reenvio de uma
+ * mensagem que falhou, que já não tem os ids da preparação: o material continua contando e o card chega a Material enviado.
+ * O já enviado fica de fora, para o envio dele não ser reescrito.
+ */
+export async function unsentMaterialIn(db: Db, body: string): Promise<string[]> {
+  const ids = [...new Set([...body.matchAll(MATERIAL_LINK)].map((m) => m[1]!.toLowerCase()))];
+  if (!ids.length) return [];
+  const { data, error } = await db.from('material_links').select('id').in('id', ids).is('sent_at', null);
+  if (error) throw new Error(error.message);
+  return ((data ?? []) as { id: string }[]).map((r) => r.id);
+}

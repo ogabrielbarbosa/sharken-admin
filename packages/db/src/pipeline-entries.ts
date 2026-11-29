@@ -170,7 +170,9 @@ export async function syncEntryWithLead(db: Db, lead: Pick<Lead, 'id' | 'stage'>
   if (to !== 'revisar' && !restoring) return;
   const entry = await ensureEntry(db, { id: lead.id, responsible_id: lead.responsible_id ?? null }, { by: opts.by });
   // A restauração traz de volta a entrada perdida pelo descarte ou pelo bloqueio; perdido por outro motivo fica.
-  if (restoring && entry.stage === 'perdido' && (entry.lost_reason === DISCARD_REASON || entry.lost_reason === BLOCK_REASON)) {
+  // Descartado que voltou à análise (reprocess-leads) e passou nela de novo também volta.
+  const reanalysed = lead.stage === 'analisando' && entry.lost_reason === DISCARD_REASON;
+  if (entry.stage === 'perdido' && ((restoring && (entry.lost_reason === DISCARD_REASON || entry.lost_reason === BLOCK_REASON)) || reanalysed)) {
     await moveEntry(db, lead.id, 'novo_lead', { by: opts.by, automatico: opts.automatico });
   }
 }

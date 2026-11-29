@@ -4,7 +4,7 @@ import { getContactContext } from './contact';
 import { OPT_OUT_REASON, createContactFromLead, listContactsOfLeads } from './contacts';
 import { getLead, moveLead, updateLead } from './leads';
 import { LEAD_NOT_FOUND } from './pages';
-import { ensureEntry, getEntry, moveEntry } from './pipeline-entries';
+import { ensureEntry, getEntry, moveEntry, setEntryResponsible } from './pipeline-entries';
 
 export type PipelineResult = { ok: true; warning?: string } | { ok: false; error: string };
 
@@ -34,15 +34,31 @@ export async function saveMaterialUrl(db: Db, leadId: string, kind: 'pagina' | '
   return { ok: true };
 }
 
-/** Conversa do lead no CRM: a que já existe (a mais recente) ou uma nova pelo celular do lead. */
+/**
+ * Conversa do lead no CRM: a que já existe (a mais recente) ou uma nova pelo celular do lead.
+ * A entrada da Comercial sem responsável fica com quem abriu.
+ */
 export async function openLeadConversation(db: Db, leadId: string, actor: string): Promise<{ contactId: string } | { error: string }> {
   const lead = await getLead(db, leadId);
   if (!lead) return { error: LEAD_NOT_FOUND };
   const existing = (await listContactsOfLeads(db, [leadId]))[leadId]?.[0];
-  if (existing) return { contactId: existing.id };
-  if (!lead.phone_e164) return { error: NO_LEAD_PHONE };
-  const contact = await createContactFromLead(db, lead, actor);
-  return { contactId: contact.id };
+  if (!existing && !lead.phone_e164) return { error: NO_LEAD_PHONE };
+  const contactId = existing ? existing.id : (await createContactFromLead(db, lead, actor)).id;
+  await claimEntry(db, leadId, actor);
+  return { contactId };
+}
+
+/** Responsável da entrada para quem abriu a conversa, se ela não tem um. Quem não é membro (administrador da plataforma) não vira; a conversa abre mesmo assim. */
+async function claimEntry(db: Db, leadId: string, actor: string) {
+  try {
+    const entry = await getEntry(db, leadId);
+    if (!entry || entry.responsible_id) return;
+    const { data, error } = await db.from('workspace_members').select('user_id').eq('workspace_id', entry.workspace_id).eq('user_id', actor).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (data) await setEntryResponsible(db, leadId, actor, actor);
+  } catch (err) {
+    console.error('pipeline: responsável da entrada ao abrir a conversa falhou', err);
+  }
 }
 
 /**

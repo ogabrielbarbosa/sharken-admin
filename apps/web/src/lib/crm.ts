@@ -70,6 +70,16 @@ export function materialIdsIn(body: string, ids: readonly string[]): string[] {
   return [...new Set(ids)].filter((id) => body.includes(`/api/m/${id}`));
 }
 
+/** URL (caminho e busca) sem o texto e o material que vieram da ficha, para um reload não encher o campo de novo; `null` se não tem. */
+export function withoutDraftParams(href: string): string | null {
+  const url = new URL(href);
+  if (!url.searchParams.has('texto') && !url.searchParams.has('material')) return null;
+  url.searchParams.delete('texto');
+  url.searchParams.delete('material');
+  const query = url.searchParams.toString();
+  return `${url.pathname}${query ? `?${query}` : ''}`;
+}
+
 export const TONE_DOT: Record<Tone, string> = { neutral: 'bg-neutral-500', brand: 'bg-brand-soft', warning: 'bg-warning', success: 'bg-success', danger: 'bg-destructive' };
 
 export function isFollowUpDue(c: Pick<Contact, 'status' | 'follow_up_at'>, now: Date): boolean {

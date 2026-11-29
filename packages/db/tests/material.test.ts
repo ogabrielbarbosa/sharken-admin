@@ -1,9 +1,9 @@
 import type { PGlite } from '@electric-sql/pglite';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Db } from '../src/client';
-import { MATERIAL_MISSING, listSentMaterial, markMaterialSent, materialLeadOf, prepareMaterial } from '../src/material';
+import { MATERIAL_MISSING, listSentMaterial, markMaterialSent, materialLeadOf, prepareMaterial, unsentMaterialIn } from '../src/material';
 import { NO_LEAD_PHONE, NOT_LOOM, openLeadConversation, saveMaterialUrl } from '../src/pipeline';
-import { getEntry } from '../src/pipeline-entries';
+import { ensureEntry, getEntry } from '../src/pipeline-entries';
 import { migratedDb } from './migrated-db';
 
 let pg: PGlite;
@@ -152,9 +152,47 @@ describe('openLeadConversation', () => {
     expect((await pg.query(`select 1 from contacts where lead_id = $1`, [id])).rows).toHaveLength(1);
   });
 
+  it('entrada sem responsável fica com quem abriu a conversa; com responsável, não muda', async () => {
+    const id = await mkLead();
+    await ensureEntry(db, { id, responsible_id: null });
+    await openLeadConversation(db, id, owner);
+    expect((await getEntry(db, id))?.responsible_id).toBe(owner);
+    expect((await pg.query(`select to_id, by_id from responsible_events where lead_id = $1 and from_id is null and to_id = $2`, [id, owner])).rows).toHaveLength(1);
+
+    const other = await mkLead();
+    const someone = '00000000-0000-4000-8000-000000000002';
+    await ensureEntry(db, { id: other, responsible_id: null });
+    await pg.query(`update pipeline_entries set responsible_id = $2 where lead_id = $1`, [other, someone]);
+    await openLeadConversation(db, other, owner);
+    expect((await getEntry(db, other))?.responsible_id).toBe(someone);
+  });
+
+  it('quem abre sem ser membro (administrador da plataforma) não vira responsável, e a conversa abre', async () => {
+    const id = await mkLead();
+    await ensureEntry(db, { id, responsible_id: null });
+    const out = await openLeadConversation(db, id, '00000000-0000-4000-8000-00000000abcd');
+    expect('contactId' in out).toBe(true);
+    expect((await getEntry(db, id))?.responsible_id).toBeNull();
+  });
+
   it('sem celular dá erro', async () => {
     const id = await mkLead({ phone: null });
     expect(await openLeadConversation(db, id, owner)).toEqual({ error: NO_LEAD_PHONE });
     expect(NO_LEAD_PHONE).toBe('Este lead não tem celular. Adicione um número.');
   });
 });
+
+describe('unsentMaterialIn', () => {
+  it('acha no texto os links do material ainda não enviados (reenvio de uma mensagem que falhou)', async () => {
+    const id = await mkLead({ page: PAGE, loom: LOOM });
+    const out = await prepareMaterial(db, id, BASE);
+    if ('error' in out) throw new Error(out.error);
+    expect((await unsentMaterialIn(db, out.text)).sort()).toEqual([...out.linkIds].sort());
+    await markMaterialSent(db, id, [out.linkIds[0]!], { messageId: undefined }, owner);
+    // O já enviado não conta de novo (não reescreve o envio); um id que não existe também não.
+    expect(await unsentMaterialIn(db, out.text)).toEqual([out.linkIds[1]]);
+    expect(await unsentMaterialIn(db, `${BASE}/api/m/00000000-0000-4000-8000-00000000ffff`)).toEqual([]);
+    expect(await unsentMaterialIn(db, 'sem link')).toEqual([]);
+  });
+});
+

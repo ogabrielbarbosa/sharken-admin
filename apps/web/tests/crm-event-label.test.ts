@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { chatLogLabel, eventLabel, materialIdsIn, stageLogLabel } from '@/lib/crm';
+import { chatLogLabel, eventLabel, materialIdsIn, stageLogLabel, withoutDraftParams } from '@/lib/crm';
 
 const label = (type: string, data = {}) => eventLabel({ type, data });
 
@@ -76,4 +76,10 @@ it('materialIdsIn fica só com os links que seguem no texto', () => {
   const text = 'Página: https://admin.x/api/m/aaa\nfim';
   expect(materialIdsIn(text, ['aaa', 'bbb', 'aaa'])).toEqual(['aaa']);
   expect(materialIdsIn('sem link', ['aaa'])).toEqual([]);
+});
+
+it('withoutDraftParams tira texto e material da URL do CRM depois do envio; sem eles, null', () => {
+  expect(withoutDraftParams('https://x/painel/crm?aba=aberto&contato=c1&texto=Oi&material=a,b')).toBe('/painel/crm?aba=aberto&contato=c1');
+  expect(withoutDraftParams('https://x/painel/crm?texto=Oi')).toBe('/painel/crm');
+  expect(withoutDraftParams('https://x/painel/crm?aba=aberto&contato=c1')).toBeNull();
 });

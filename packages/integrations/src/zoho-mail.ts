@@ -1,6 +1,6 @@
 import { getEnv } from '@lps/config';
 import {
-  advanceEntry, createAdminClient, getWorkspaceEmail, insertEmail, insertEmailLinks, insertSyncedEmail, isEmailBlocked, lastSentTo, leadOfThread, leadsByEmails, listWorkspaceEmails,
+  advanceEntry, createAdminClient, getEntry, getWorkspaceEmail, insertEmail, insertEmailLinks, insertSyncedEmail, isEmailBlocked, lastSentTo, leadOfThread, leadsByEmails, listWorkspaceEmails,
   logEvent, scopeDb, unmatchedPanelEmail, updateEmail, updateWorkspaceEmail, type Db, type EmailRow, type WorkspaceEmail,
 } from '@lps/db';
 import {
@@ -278,7 +278,10 @@ async function storeMessage(db: Db, mailbox: MailboxReader, folderId: string, m:
   // Resposta nova do lead: a Comercial vai para Em conversa. Pedido para parar só avisa (stop_hint); quem marca é o Gabriel.
   if (stored && direction === 'entrada') {
     try {
-      await advanceEntry(db, leadId, 'resposta');
+      // Email antigo (a primeira leitura volta 30 dias) não reabre uma entrada que ficou perdida depois dele, como no WhatsApp.
+      const entry = await getEntry(db, leadId);
+      const stale = entry?.stage === 'perdido' && at.getTime() < new Date(entry.stage_changed_at).getTime();
+      if (!stale) await advanceEntry(db, leadId, 'resposta');
     } catch (err) {
       console.error('zoho-mail: resposta na pipeline falhou', err);
     }

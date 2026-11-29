@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { closeChatAction, markReadAction, openChatAction, prepareMaterialAction, retryMessageAction, saveNoteAction, sendMediaAction, sendMessageAction, setChatResponsibleAction, setStatusAction } from '@/app/painel/crm/actions';
 import { Button, ErrorNote, Select } from '@/components/ui';
-import { crmHref, STATUS_LABEL } from '@/lib/crm';
+import { crmHref, STATUS_LABEL, withoutDraftParams } from '@/lib/crm';
 import { Avatar } from './avatar';
 import { Composer, type QuickReplyItem, type Template, type Variable } from './composer';
 import { STAGE_OPTIONS, useStageChange, type EntryInfo } from './stage-control';
@@ -129,6 +129,11 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
     setOptimistic((list) => [...list, local]);
     const out = await sendMessageAction(contact.id, text, clientMessageId, quote.quoted_external_id, intervention, materialIds.length ? { materialLinkIds: materialIds } : {});
     if (!out.ok) setOptimistic((list) => list.map((m) => (m.client_message_id === clientMessageId ? { ...m, status: 'erro', error: out.error } : m)));
+    else {
+      // Enviado: o texto e o material da ficha saem da URL, para um reload não encher o campo e enviar de novo.
+      const clean = withoutDraftParams(window.location.href);
+      if (clean) window.history.replaceState(null, '', clean);
+    }
   }
 
   async function sendMedia(file: File, caption: string, asAudio: boolean, clientMessageId: string): Promise<void> {

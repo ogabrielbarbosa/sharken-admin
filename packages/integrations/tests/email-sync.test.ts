@@ -126,6 +126,27 @@ describe('sincronização do email', () => {
     expect((await pg.query(`select 1 from events where lead_id = $1 and type = 'pipeline_etapa'`, [replied])).rows).toHaveLength(1);
   });
 
+  it('email antigo não reabre uma entrada que ficou perdida depois dele; um mais novo reabre', async () => {
+    const mkLead = async (place: string, email: string) => ((await pg.query(`insert into leads (place_id, name, stage, email) values ($1, 'Pet', 'revisar', $2) returning id`, [place, email])).rows[0] as { id: string }).id;
+    const old = await mkLead('p-stale-1', 'velho@pet.com');
+    const recent = await mkLead('p-stale-2', 'novo@pet.com');
+    // Perdidas há 30 minutos (t0 é há 1 hora).
+    const lostAt = new Date(Date.now() - 1_800_000).toISOString();
+    for (const id of [old, recent]) await pg.query(`insert into pipeline_entries (workspace_id, lead_id, stage, lost_reason, stage_changed_at) values ($1, $2, 'perdido', 'Sem verba', $3)`, [ws, id, lostAt]);
+    const mailbox = fakeMailbox(
+      { [SENT]: [], [INBOX]: [
+        { messageId: 'st1', fromAddress: 'velho@pet.com', subject: 'Re: antigo', receivedTime: String(t0 + 300_000) },
+        { messageId: 'st2', fromAddress: 'novo@pet.com', subject: 'Re: novo', receivedTime: String(Date.now() - 60_000) },
+      ] },
+      {},
+    );
+    await pg.query(`update workspace_email set sync_cursor = $1`, [JSON.stringify({ [INBOX]: t0, [SENT]: t0 })]);
+    await syncMailbox(await connection(), admin, mailbox);
+    const entryOf = async (id: string) => (await pg.query<{ stage: string }>(`select stage from pipeline_entries where lead_id = $1`, [id])).rows[0]!.stage;
+    expect(await entryOf(old)).toBe('perdido');
+    expect(await entryOf(recent)).toBe('em_conversa');
+  });
+
   it('grava o erro na conexão quando a caixa falha', async () => {
     const broken: MailboxReader = { address: 'eu@sharken.com.br', list: async () => { throw new Error('Zoho Mail: INVALID_OAUTHTOKEN'); }, content: async () => '' };
     await expect(syncMailbox(await connection(), admin, broken)).rejects.toThrow('INVALID_OAUTHTOKEN');

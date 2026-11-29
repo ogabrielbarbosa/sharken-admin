@@ -2,7 +2,7 @@ import {
   batchIdsOfLead, clientsByLead, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getEntry, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
   listLeadEmails, listLeadWhatsApp, listSentMaterial, messagePreview, REFRESH_LEAD_JOB, workspaceEmailAddress,
 } from '@lps/db';
-import { availableActions, CALL_OUTCOMES, columnOf, commercialStageLabel, describeEvent, formatDuration, formatPhone, instagramHandle, PIPELINE_COLUMNS } from '@lps/domain';
+import { availableActions, CALL_OUTCOMES, commercialStageLabel, describeEvent, formatDuration, formatPhone, instagramHandle } from '@lps/domain';
 import { workspaceHasApify } from '@lps/integrations';
 import { AlarmClock, AtSign, Briefcase, Building2, Check, FileText, FolderSearch, Globe, LayoutDashboard, Loader2, Mail, MapPin, MessageCircle, PanelTop, Phone, Smartphone, Star, Store, Trash2, Video, X } from 'lucide-react';
 import Link from 'next/link';
@@ -31,6 +31,8 @@ import { STAGE_TONE, STATUS_LABEL } from '@/lib/crm';
 import { flowLabel, formatDateTime, instagramLabel, siteLabel } from '@/lib/lead-labels';
 
 const STAGES_WITH_REASON = ['revisar', 'completar', 'pagina', 'video', 'crm'];
+/** Lead sem entrada na Comercial: a triagem (antes dela). Revisar sem entrada aparece como Novo lead (a Pipeline cria a entrada). */
+const TRIAGE_LABEL: Partial<Record<string, string>> = { analisando: 'Analisando', descartado: 'Descartado', nao_contatar: 'Não contatar' };
 const phoneText = (e164: string) => (e164.startsWith('55') ? formatPhone(e164) : `+${e164}`);
 
 function Datum({ icon, label, children }: { icon: ReactNode; label: string; children: ReactNode }) {
@@ -142,7 +144,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {entry
                   ? <span className="inline-flex" data-tip={entry.stage === 'perdido' && entry.lost_reason ? `Motivo: ${entry.lost_reason}` : undefined}><Badge tone={STAGE_TONE[entry.stage]}>{commercialStageLabel(entry.stage)}</Badge></span>
-                  : <Badge tone="brand">{PIPELINE_COLUMNS.find((c) => c.key === columnOf(lead.stage))!.label}</Badge>}
+                  : <Badge tone="brand">{TRIAGE_LABEL[lead.stage] ?? 'Novo lead'}</Badge>}
                 {lead.flow && <Badge tone={flow.tone}>{flow.label}</Badge>}
                 {/* Com a Comercial, o status do número não é o funil: fica só a etapa. */}
                 {contact && !entry && <Badge tone={STATUS_LABEL[contact.status].tone}>CRM: {STATUS_LABEL[contact.status].label}</Badge>}

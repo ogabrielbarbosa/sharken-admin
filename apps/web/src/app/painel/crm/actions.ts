@@ -14,6 +14,7 @@ import {
   materialLeadOf,
   prepareMaterial,
   searchLeads,
+  unsentMaterialIn,
   type LeadOption,
   listMessages,
   markRead,
@@ -29,6 +30,7 @@ import {
   updateContact,
   updateLead,
   getActiveInstance,
+  type Db,
 } from '@lps/db';
 import { normalizeDocument, toMobileE164, validateCloseDeal, type CloseDealInput, type ContactStatus, type OutboundMedia } from '@lps/domain';
 import { getEnv } from '@lps/config';
@@ -73,18 +75,25 @@ export async function sendMessageAction(
     const { user } = await getSession();
     const message = await sendMessage(db, await whatsapp(db), { contactId, text: body, clientMessageId, quotedExternalId, intervention: intervention === true, sender: user }, new Date());
     const linkIds = materialIdsIn(body, Array.isArray(opts.materialLinkIds) ? opts.materialLinkIds.filter((id) => typeof id === 'string') : []);
-    if (linkIds.length) {
-      // A mensagem já saiu: falha ao registrar o material não vira erro para quem enviou.
-      try {
-        // O lead do material (o número pode ser de outro lead, com o aviso de OTHER_LEAD_CONTACT).
-        const leadId = await materialLeadOf(db, linkIds);
-        if (leadId) await markMaterialSent(db, leadId, linkIds, { messageId: message.id }, user.id);
-      } catch (err) {
-        console.error('crm: registro do material enviado falhou', err);
-      }
-    }
+    await recordMaterial(db, body, linkIds, message.id, user.id);
     return { messageId: message.id };
   });
+}
+
+/**
+ * Material que saiu na mensagem: grava o envio e move para Material enviado. Sem os ids (reenvio de uma mensagem que
+ * falhou), acha no texto os links `/api/m/<id>` ainda não enviados. A mensagem já saiu: falha aqui não vira erro.
+ */
+async function recordMaterial(db: Db, body: string, linkIds: string[], messageId: string, by: string) {
+  try {
+    const ids = linkIds.length ? linkIds : await unsentMaterialIn(db, body);
+    if (!ids.length) return;
+    // O lead do material (o número pode ser de outro lead, com o aviso de OTHER_LEAD_CONTACT).
+    const leadId = await materialLeadOf(db, ids);
+    if (leadId) await markMaterialSent(db, leadId, ids, { messageId }, by);
+  } catch (err) {
+    console.error('crm: registro do material enviado falhou', err);
+  }
 }
 
 /** Mensagem do material com links rastreados novos, para o Gabriel revisar no campo antes de enviar. */
@@ -103,7 +112,9 @@ export async function retryMessageAction(messageId: string, clientMessageId: str
   return guarded(async () => {
     if (!messageId || !clientMessageId) throw new Error('Mensagem não encontrada.');
     const db = await authedDb();
-    const message = await retryMessage(db, await whatsapp(db), messageId, clientMessageId, new Date(), (await getSession()).user);
+    const { user } = await getSession();
+    const message = await retryMessage(db, await whatsapp(db), messageId, clientMessageId, new Date(), user);
+    if (message.kind === 'texto' && message.body) await recordMaterial(db, message.body, [], message.id, user.id);
     return { messageId: message.id };
   });
 }

@@ -71,6 +71,13 @@ export function canDiscard(leadStage: LeadStage, entryStage: CommercialStage | n
   return entryStage !== 'ganho' && entryStage !== 'perdido';
 }
 
+const QUALIFIED_OR_LATER: CommercialStage[] = ['qualificado', 'material_enviado', 'negociacao', 'ganho'];
+
+/** Entrada que já passou por Qualificado (o worker já devia ter as imagens do Instagram). */
+export function isQualifiedOrLater(stage: CommercialStage | null | undefined): boolean {
+  return !!stage && QUALIFIED_OR_LATER.includes(stage);
+}
+
 export function canMoveManually(from: CommercialStage, to: CommercialStage): boolean {
   return from !== to;
 }
