@@ -110,7 +110,7 @@ Em duas migrações, para valer a regra "acrescentar antes de usar, remover depo
 1. Cria `pipeline_entries` e `material_links` e preenche a Comercial a partir do estado atual, sem mexer em `leads.stage`:
    - `revisar`, `completar`, `pagina`, `video`, `crm` → **Novo lead** (decisão do Gabriel: os de hoje recomeçam do início). Links de página/vídeo e conversas ficam como estão.
    - `vendido` e `crm` com contato `fechado` → Ganho; `sem_interesse` → Perdido (decisão do builder: quem já fechou ou já se perdeu não volta para o começo).
-   - `descartado` → Perdido com motivo "Descartado"; `nao_contatar` → Perdido com o bloqueio.
+   - `descartado` e `nao_contatar` → sem entrada (decisão do builder: os descartados pelos critérios do batch são muitos e lotariam Perdido; eles seguem visíveis na tabela de Leads como Descartado). Daqui para a frente, o descartado automático pelos critérios também não ganha entrada; só o descarte feito na pipeline vai para Perdido.
    - `analisando` → sem entrada (entra quando a análise terminar).
 2. Depois que o código novo estiver publicado: `leads.stage` dos valores antigos (`completar`…`sem_interesse`) vira `revisar`, e o check da coluna passa a aceitar só `analisando`, `revisar`, `descartado`, `nao_contatar`.
 
