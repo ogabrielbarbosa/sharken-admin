@@ -1,0 +1,73 @@
+import type { LeadStage } from './stages';
+import type { ContactStatus } from './contacts';
+
+export type PipelineKey = 'comercial';
+
+export type CommercialStage =
+  | 'novo_lead' | 'tentando_contato' | 'em_conversa' | 'qualificado'
+  | 'material_enviado' | 'negociacao' | 'ganho' | 'perdido';
+
+export const COMMERCIAL_STAGES: { key: CommercialStage; label: string }[] = [
+  { key: 'novo_lead', label: 'Novo lead' },
+  { key: 'tentando_contato', label: 'Tentando contato' },
+  { key: 'em_conversa', label: 'Em conversa' },
+  { key: 'qualificado', label: 'Qualificado' },
+  { key: 'material_enviado', label: 'Material enviado' },
+  { key: 'negociacao', label: 'Negociação' },
+  { key: 'ganho', label: 'Ganho' },
+  { key: 'perdido', label: 'Perdido' },
+];
+
+export type PipelineEntry = {
+  id: string;
+  workspace_id: string;
+  pipeline: PipelineKey;
+  lead_id: string;
+  stage: CommercialStage;
+  stage_changed_at: string;
+  responsible_id: string | null;
+  lost_reason: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type AutoTrigger = 'primeiro_envio' | 'resposta' | 'material_enviado' | 'fechou' | 'parou';
+
+export const DISCARD_REASON = 'Descartado';
+
+// Nova etapa depois de um gatilho automático, ou null se não muda.
+export function stageAfter(current: CommercialStage, trigger: AutoTrigger): CommercialStage | null {
+  switch (trigger) {
+    case 'primeiro_envio':
+      return current === 'novo_lead' ? 'tentando_contato' : null;
+    case 'resposta':
+      return current === 'novo_lead' || current === 'tentando_contato' || current === 'perdido' ? 'em_conversa' : null;
+    case 'material_enviado':
+      return current === 'novo_lead' || current === 'tentando_contato' || current === 'em_conversa' || current === 'qualificado'
+        ? 'material_enviado' : null;
+    case 'fechou':
+      return current === 'ganho' ? null : 'ganho';
+    case 'parou':
+      return current === 'ganho' || current === 'perdido' ? null : 'perdido';
+  }
+}
+
+export function canMoveManually(from: CommercialStage, to: CommercialStage): boolean {
+  return from !== to;
+}
+
+// Etapa na pipeline a partir do estado antigo (mesma regra da migração).
+export function legacyStage(leadStage: LeadStage, contactStatuses: ContactStatus[]): CommercialStage | null {
+  switch (leadStage) {
+    case 'crm':
+      return contactStatuses.includes('fechado') ? 'ganho' : 'novo_lead';
+    case 'revisar': case 'completar': case 'pagina': case 'video':
+      return 'novo_lead';
+    case 'vendido':
+      return 'ganho';
+    case 'sem_interesse':
+      return 'perdido';
+    default:
+      return null;
+  }
+}

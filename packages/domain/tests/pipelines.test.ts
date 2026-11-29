@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest';
+import { canMoveManually, legacyStage, stageAfter } from '../src/pipelines';
+
+describe('pipelines', () => {
+  it('primeiro envio só avança de novo_lead', () => {
+    expect(stageAfter('novo_lead', 'primeiro_envio')).toBe('tentando_contato');
+    expect(stageAfter('em_conversa', 'primeiro_envio')).toBeNull();
+  });
+  it('resposta leva novo_lead, tentando_contato e perdido para em_conversa, e não volta etapas à frente', () => {
+    expect(stageAfter('novo_lead', 'resposta')).toBe('em_conversa');
+    expect(stageAfter('tentando_contato', 'resposta')).toBe('em_conversa');
+    expect(stageAfter('perdido', 'resposta')).toBe('em_conversa');
+    for (const s of ['em_conversa', 'qualificado', 'material_enviado', 'negociacao', 'ganho'] as const) expect(stageAfter(s, 'resposta')).toBeNull();
+  });
+  it('material enviado avança de qualquer etapa antes dele, menos ganho/perdido', () => {
+    expect(stageAfter('em_conversa', 'material_enviado')).toBe('material_enviado');
+    expect(stageAfter('qualificado', 'material_enviado')).toBe('material_enviado');
+    expect(stageAfter('negociacao', 'material_enviado')).toBeNull();
+    expect(stageAfter('ganho', 'material_enviado')).toBeNull();
+  });
+  it('fechou vai para ganho de qualquer etapa; parou vai para perdido de qualquer etapa menos ganho', () => {
+    expect(stageAfter('negociacao', 'fechou')).toBe('ganho');
+    expect(stageAfter('ganho', 'fechou')).toBeNull();
+    expect(stageAfter('em_conversa', 'parou')).toBe('perdido');
+    expect(stageAfter('ganho', 'parou')).toBeNull();
+    expect(stageAfter('perdido', 'parou')).toBeNull();
+  });
+  it('canMoveManually exige etapa diferente', () => {
+    expect(canMoveManually('novo_lead', 'ganho')).toBe(true);
+    expect(canMoveManually('ganho', 'ganho')).toBe(false);
+  });
+  it('legacyStage segue a tabela da spec', () => {
+    expect(legacyStage('revisar', [])).toBe('novo_lead');
+    expect(legacyStage('pagina', [])).toBe('novo_lead');
+    expect(legacyStage('crm', ['em_conversa'])).toBe('novo_lead');
+    expect(legacyStage('crm', ['perdido', 'fechado'])).toBe('ganho');
+    expect(legacyStage('vendido', [])).toBe('ganho');
+    expect(legacyStage('sem_interesse', [])).toBe('perdido');
+    expect(legacyStage('descartado', [])).toBeNull();
+    expect(legacyStage('nao_contatar', [])).toBeNull();
+    expect(legacyStage('analisando', [])).toBeNull();
+  });
+});
