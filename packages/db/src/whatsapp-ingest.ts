@@ -4,7 +4,7 @@ import { requireWorkspace } from './scope';
 import { createContact, findContactByLid, findContactByPhone, setContactStatus, updateContact } from './contacts';
 import { enqueueJob } from './jobs';
 import { getLead, logEvent, updateLead } from './leads';
-import { advanceEntry } from './pipeline-entries';
+import { advanceEntry, getEntry } from './pipeline-entries';
 import { applyEdit, applyPollVote, applyReaction, applyRevoke, applyStatus, findByExternalId, findPendingEcho, insertMessage, messagePreview } from './messages';
 
 export const MEDIA_BUCKET = 'whatsapp-media';
@@ -89,7 +89,7 @@ async function messageExists(db: Db, externalId: string): Promise<boolean> {
 }
 
 /** Resposta de quem recebeu: avança o status, marca a primeira resposta e registra o evento no lead. */
-async function applyInboundStatus(db: Db, contact: Contact, now: Date): Promise<void> {
+async function applyInboundStatus(db: Db, contact: Contact, now: Date, history?: { at: Date }): Promise<void> {
   const to = statusAfterInbound(contact);
   const respondedAt = contact.responded_at ?? now.toISOString();
   if (to === contact.status) {
@@ -112,7 +112,10 @@ async function applyInboundStatus(db: Db, contact: Contact, now: Date): Promise<
   // Resposta move a Comercial (Novo lead, Tentando contato ou Perdido vão para Em conversa). Quem pediu para parar fica.
   if (contact.lead_id && contact.status !== 'nao_contatar') {
     try {
-      await advanceEntry(db, contact.lead_id, 'resposta');
+      // Histórico importado: mensagem antiga não reabre uma entrada que ficou perdida depois dela.
+      const entry = history ? await getEntry(db, contact.lead_id) : null;
+      const stale = entry?.stage === 'perdido' && history!.at.getTime() < new Date(entry.stage_changed_at).getTime();
+      if (!stale) await advanceEntry(db, contact.lead_id, 'resposta');
     } catch (err) {
       console.error('whatsapp-ingest: resposta na pipeline falhou', err);
     }
@@ -210,7 +213,7 @@ async function ingestMessage(db: Db, e: MessageEvent, now: Date, history = false
   if (e.text && looksLikeStopRequest(e.text) && contact.lead_id) {
     await logEvent(db, contact.lead_id, 'pedido_parar', { message_id: row.id });
   }
-  await applyInboundStatus(db, contact, now);
+  await applyInboundStatus(db, contact, now, history ? { at: e.at } : undefined);
   return contact;
 }
 

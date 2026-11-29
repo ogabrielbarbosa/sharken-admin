@@ -240,6 +240,17 @@ describe('setContactStatus na Pipeline Comercial', () => {
     expect(await moves(leadId)).toEqual([]);
   });
 
+  it('falha na pipeline não faz o pedido para parar dar erro: bloqueio, status e etapa ficam gravados', async () => {
+    const leadId = await mkLead();
+    await mkEntry(leadId, 'em_conversa');
+    const c = await mk('em_conversa', { lead_id: leadId });
+    const broken = new Proxy(db, { get: (t, k, r) => (k === 'from' ? (table: string) => { if (table === 'pipeline_entries') throw new Error('pipeline fora'); return t.from(table); } : Reflect.get(t, k, r)) }) as typeof db;
+    await expect(setContactStatus(broken, c, 'nao_contatar', {}, by)).resolves.toBeUndefined();
+    expect((await getContact(db, c.id))?.status).toBe('nao_contatar');
+    expect((await pg.query(`select 1 from do_not_contact where phone_e164 = $1`, [c.phone_e164])).rows).toHaveLength(1);
+    expect((await pg.query<{ stage: string }>(`select stage from leads where id = $1`, [leadId])).rows[0].stage).toBe('nao_contatar');
+  });
+
   it('Ganho fica Ganho quando o contato pede para parar', async () => {
     const leadId = await mkLead();
     await mkEntry(leadId, 'ganho');

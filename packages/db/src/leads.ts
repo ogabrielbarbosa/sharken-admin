@@ -109,7 +109,12 @@ export async function moveLead(db: Db, lead: Pick<Lead, 'id' | 'stage'> & Partia
   assertTransition(lead.stage, to);
   await updateLead(db, lead.id, { ...patch, stage: to });
   await logEvent(db, lead.id, `etapa_${to}`, eventData);
-  await syncEntryWithLead(db, lead, to, { by: entry.by ?? null, automatico: entry.automatico ?? true, lostReason: entry.lostReason });
+  // A etapa do lead já mudou: uma falha na Comercial não pode virar erro para quem clicou (repetir esbarraria na transição).
+  try {
+    await syncEntryWithLead(db, lead, to, { by: entry.by ?? null, automatico: entry.automatico ?? true, lostReason: entry.lostReason });
+  } catch (err) {
+    console.error('leads: pipeline acompanhando a etapa falhou', err);
+  }
 }
 
 /** Leads do workspace que podem ser o mesmo negócio de algum dos que chegaram (mesma chave forte). */

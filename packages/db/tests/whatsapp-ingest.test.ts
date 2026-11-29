@@ -460,6 +460,19 @@ describe('Pipeline Comercial na resposta', () => {
     expect((await entryOf(discarded))?.stage).toBe('perdido');
   });
 
+  it('histórico: mensagem antiga não reabre entrada perdida depois dela; mais nova que a perda, reabre', async () => {
+    const old = await mkLead();
+    await mkEntry(old, 'perdido', 'Sem verba');
+    const a = await mk('perdido', { lead_id: old });
+    await importHistory(db, [msg({ phoneE164: a.phone_e164, at: new Date('2020-01-01T00:00:00Z') })], now);
+    expect((await entryOf(old))?.stage).toBe('perdido');
+    const fresh = await mkLead();
+    await mkEntry(fresh, 'perdido', 'Sem verba');
+    const b = await mk('perdido', { lead_id: fresh });
+    await importHistory(db, [msg({ phoneE164: b.phone_e164, at: new Date(Date.now() + 60_000) })], now);
+    expect((await entryOf(fresh))?.stage).toBe('em_conversa');
+  });
+
   it('mensagem enviada pelo celular não conta como resposta', async () => {
     const leadId = await mkLead();
     await mkEntry(leadId, 'tentando_contato');
