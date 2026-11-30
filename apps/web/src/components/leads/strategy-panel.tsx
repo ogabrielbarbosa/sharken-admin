@@ -4,7 +4,8 @@ import {
   cadenceDay, groupByPhase, nextStep, REPLY_CHANNELS, stepDueAt, stepLabel, STRATEGY_CHANNELS,
   type Strategy, type StrategyMark, type StrategyRun, type StrategyStep,
 } from '@lps/domain';
-import { Check, ChevronDown, Loader2, Route, Undo2, X } from 'lucide-react';
+import { Check, ChevronDown, CircleDot, Loader2, Mail, Mic, Phone, Route, Undo2, X } from 'lucide-react';
+import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import {
@@ -37,6 +38,14 @@ function dueText(due: Date | null, now: Date): { text: string; late: boolean } |
   if (diff === 0) return { text: 'hoje', late: false };
   if (diff > 0) return { text: diff === 1 ? 'amanhã' : `em ${diff} dias`, late: false };
   return { text: `atrasado ${-diff} ${diff === -1 ? 'dia' : 'dias'}`, late: true };
+}
+
+const CHANNEL_ICON = { whatsapp: WhatsAppIcon, email: Mail, ligacao: Phone, audio: Mic, outro: CircleDot } as const;
+
+/** Ícone do canal do step, com o nome no tooltip. */
+function ChannelIcon({ channel }: { channel: StrategyStep['channel'] }) {
+  const Icon = CHANNEL_ICON[channel] ?? CircleDot;
+  return <span data-tip={STRATEGY_CHANNELS[channel]} className="grid size-4 shrink-0 place-items-center text-muted-foreground"><Icon className="size-3.5" /></span>;
 }
 
 function useAction() {
@@ -141,8 +150,6 @@ export function StrategyPanel({ leadId, leadName, strategies, active, past, memb
           const complete = done === p.steps.length;
           // Fase concluída fica recolhida, a não ser que seja aberta.
           const collapsed = complete && !openPhases.has(p.phase);
-          // "Quando" longo (Assistiu · 1-3h) não cabe na coluna: vai embaixo do nome.
-          const wide = p.steps.some((s) => s.when_label.length > 4);
           return (
             <section key={p.phase || '—'} className="border-b border-border last:border-b-0">
               <button
@@ -179,21 +186,18 @@ export function StrategyPanel({ leadId, leadName, strategies, active, past, memb
                             <Check className="size-3" />
                           </button>
                           <button type="button" onClick={() => setOpen(isOpen ? null : s.id)} aria-expanded={isOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left">
-                            {!wide && <span className="w-11 shrink-0 truncate font-mono text-[11px] text-muted-foreground">{s.when_label || '—'}</span>}
-                            <span className="min-w-0 flex-1">
-                              <span className={`block truncate text-sm ${mark ? 'text-muted-foreground line-through decoration-white/20' : ''}`}>{s.title}</span>
-                              {wide && s.when_label && <span className="block truncate text-[11px] text-muted-foreground">{s.when_label}</span>}
-                            </span>
-                            <span className={`shrink-0 text-xs ${due?.late ? 'text-warning' : 'text-muted-foreground'}`}>
+                            <ChannelIcon channel={s.channel} />
+                            <span className={`min-w-0 flex-1 truncate text-sm ${mark ? 'text-muted-foreground line-through decoration-white/20' : ''}`}>{s.title}</span>
+                            <span className={`shrink-0 text-xs ${due?.late && isNext ? 'text-warning' : 'text-muted-foreground'}`}>
                               {mark
                                 ? `${formatDate(mark.created_at)}${mark.by_id && members[mark.by_id] ? ` · ${members[mark.by_id]}` : ''}`
-                                : isNext && due ? due.text : STRATEGY_CHANNELS[s.channel]}
+                                : [s.when_label, isNext ? due?.text : null].filter(Boolean).join(' · ')}
                             </span>
                           </button>
                         </div>
                         {isOpen && (
                           <div className="space-y-2.5 px-2 pb-2.5 pl-9">
-                            <p className="text-xs text-muted-foreground">{STRATEGY_CHANNELS[s.channel]}{due ? ` · ${due.text}` : ''}</p>
+                            <p className="text-xs text-muted-foreground">{[STRATEGY_CHANNELS[s.channel], s.when_label, due?.text].filter(Boolean).join(' · ')}</p>
                             {body && <p className="whitespace-pre-wrap rounded-md bg-black/25 p-2.5 text-sm leading-relaxed">{body}</p>}
                             {s.tip && <p className="text-xs leading-relaxed text-muted-foreground">{s.tip}</p>}
                             <div className="flex flex-wrap gap-2">
