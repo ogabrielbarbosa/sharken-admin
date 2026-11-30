@@ -1,8 +1,8 @@
 import {
   batchIdsOfLead, clientsByLead, getActiveRun, listStrategies, pastRuns, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getEntry, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
-  listLeadEmails, listLeadWhatsApp, listSentMaterial, messagePreview, REFRESH_LEAD_JOB, workspaceEmailAddress,
+  listContactsOfLeads, listLeadEmails, listLeadWhatsApp, listSentMaterial, messagePreview, REFRESH_LEAD_JOB, workspaceEmailAddress,
 } from '@lps/db';
-import { availableActions, CALL_OUTCOMES, commercialStageLabel, describeEvent, formatDuration, formatPhone, instagramHandle } from '@lps/domain';
+import { availableActions, CALL_OUTCOMES, commercialStageLabel, describeEvent, formatDuration, formatPhone, instagramHandle, phoneMatchCandidates, SOURCE_LABEL } from '@lps/domain';
 import { workspaceHasApify } from '@lps/integrations';
 import { AlarmClock, AtSign, Briefcase, Building2, Check, FileText, FolderSearch, Globe, LayoutDashboard, Loader2, Mail, MapPin, Maximize2, MessageCircle, MessagesSquare, PanelTop, Phone, Smartphone, Star, Store, Trash2, Video, X } from 'lucide-react';
 import Link from 'next/link';
@@ -20,6 +20,7 @@ import { NoteField } from '@/components/leads/note-field';
 import { StrategyPanel } from '@/components/leads/strategy-panel';
 import { LeadMoreMenu, type ContactMenuItem } from '@/components/leads/lead-more-menu';
 import { DossierTabs } from '@/components/leads/dossier-tabs';
+import { WhatsAppButton, type LeadNumber } from '@/components/leads/whatsapp-button';
 import { InstagramIcon, instagramUrl, mapsUrl, siteUrl, withProtocol } from '@/components/leads/lead-links';
 import { Badge, Button, Card, LinkButton } from '@/components/ui';
 import { AutoRefresh } from '@/components/ui/auto-refresh';
@@ -111,7 +112,7 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
     getEntry(db, id),
     listSentMaterial(db, id),
   ]);
-  const [activeRun, strategies, past] = await Promise.all([getActiveRun(db, id), listStrategies(db, { onlyActive: true }), pastRuns(db, id)]);
+  const [activeRun, strategies, past, leadContacts] = await Promise.all([getActiveRun(db, id), listStrategies(db, { onlyActive: true }), pastRuns(db, id), listContactsOfLeads(db, [id])]);
   const drawer = variant === 'drawer';
   const option = (b: (typeof batches)[number]) => ({ value: b.id, label: batchLabel(b) });
   const reading = lead.stage === 'analisando' || refreshJob?.status === 'pendente' || refreshJob?.status === 'executando';
@@ -147,11 +148,23 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
     { label: 'Página', href: lead.page_url, icon: <PanelTop /> },
     { label: 'Vídeo', href: lead.loom_url, icon: <Video /> },
   ].filter((m): m is typeof m & { href: string } => !!m.href);
+  // Números do botão do WhatsApp: os contatos já ligados (com conversa), o celular da ficha e os celulares achados no site ou no CNPJ.
+  const numbers: LeadNumber[] = [];
+  const addNumber = (e164: string | null | undefined, label: string, hasChat = false) => {
+    if (!e164) return;
+    const same = phoneMatchCandidates(e164);
+    if (numbers.some((n) => same.includes(n.e164) || phoneMatchCandidates(n.e164).includes(e164))) return;
+    numbers.push({ e164, label, hasChat });
+  };
+  for (const c of leadContacts[id] ?? []) addNumber(c.phone_e164, c.name, true);
+  addNumber(lead.phone_e164, 'Celular da ficha');
+  for (const p of lead.enrichment?.phones ?? []) if (p.mobile) addNumber(p.e164, p.source === 'site' ? 'WhatsApp do site' : `Achado no ${SOURCE_LABEL[p.source]}`);
   const entryInfo = entry ? { leadId: id, leadName: lead.name, leadStage: lead.stage, stage: entry.stage, lost_reason: entry.lost_reason } : null;
 
   const linkSquares = (small = false) => (
     <span className={`flex ${small ? 'gap-0.5' : 'gap-1.5'}`}>
       {made.map((m) => <a key={m.label} href={withProtocol(m.href)} target="_blank" rel="noreferrer" aria-label={m.label} data-tip={m.label} className={`flex items-center justify-center rounded-md text-blue-400 hover:bg-blue-500/25 ${small ? 'size-7 bg-blue-500/10 [&_svg]:size-3.5' : 'size-9 border border-border bg-blue-500/15 [&_svg]:size-4'}`}>{m.icon}</a>)}
+      <WhatsAppButton leadId={id} numbers={numbers} small={small} />
       <LinkSquare small={small} leadId={id} field="instagram_url" label="Instagram" href={instagramUrl(lead)} text={handle ? `@${handle}` : lead.instagram_url} icon={<InstagramIcon />} placeholder="@perfil ou link" hint="Só fica guardado. Para ler o perfil, use Analisar Instagram." />
       <LinkSquare small={small} leadId={id} field="maps_url" label="Google Meu Negócio" href={mapsHref} text={lead.maps_url ?? null} icon={<MapPin />} placeholder="https://maps.app.goo.gl/…" hint="Ao salvar, o sistema puxa os dados do Google." />
       <LinkSquare small={small} leadId={id} field="website_url" label="Site" href={siteHref} text={lead.website_url} icon={<Globe />} placeholder="clinica.com.br" hint="Ao salvar, o sistema lê o site de novo." />

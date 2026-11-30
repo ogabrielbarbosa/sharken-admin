@@ -1,7 +1,7 @@
 'use server';
 
 import {
-  createAdminClient, discardFromPipeline, getEntry, getLead, moveEntry, openLeadConversation, OTHER_LEAD_CONTACT, restoreLead, saveMaterialUrl,
+  addContactToLead, createAdminClient, openChat, discardFromPipeline, getEntry, getLead, moveEntry, openLeadConversation, OTHER_LEAD_CONTACT, restoreLead, saveMaterialUrl,
   setEntryResponsible, STALE, type PipelineResult,
 } from '@lps/db';
 import { canMoveManually, COMMERCIAL_STAGES, type ChatState, type CommercialStage } from '@lps/domain';
@@ -92,5 +92,24 @@ export async function openConversationAction(leadId: string): Promise<{ ok: true
     return contact?.lead_id && contact.lead_id !== leadId ? { ok: true, href, warning: OTHER_LEAD_CONTACT } : { ok: true, href };
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : 'Não foi possível abrir a conversa.' };
+  }
+}
+
+/**
+ * Botão do WhatsApp na ficha: inicia a conversa com um dos números do lead. Cria o contato ligado ao lead se ainda
+ * não existe, abre o atendimento (quem clicou vira o responsável, se ele não estava aberto) e devolve o link do CRM.
+ */
+export async function startLeadChatAction(leadId: string, phoneE164: string): Promise<{ ok: true; href: string } | { ok: false; error: string }> {
+  try {
+    const db = await authedDb();
+    const { user } = await getSession();
+    const lead = await getLead(db, leadId);
+    if (!lead) return { ok: false, error: 'Lead não encontrado.' };
+    const contact = await addContactToLead(db, leadId, { name: lead.name, phone_e164: phoneE164 }, user.id);
+    await openChat(db, contact.id, user.id);
+    refresh();
+    return { ok: true, href: crmHref('aberto', { contato: contact.id }) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Não foi possível iniciar a conversa.' };
   }
 }
