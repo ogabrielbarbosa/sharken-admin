@@ -90,9 +90,9 @@ export function LeadMoreMenu({ leadId, entry, contacts, canDiscard, canBlock }: 
         <Popover.Portal>
           <Popover.Positioner sideOffset={6} align="end" className="z-[1100]">
             <Popover.Popup className="w-64 origin-(--transform-origin) overflow-hidden rounded-lg border border-border-strong bg-card text-foreground shadow-overlay outline-none transition-[opacity,scale] duration-150 ease-(--ease-out-expo) data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
-              {/* Dois painéis lado a lado: o segundo entra deslizando da direita. */}
+              {/* Dois painéis lado a lado: o segundo entra deslizando da direita. Ele fica fora do fluxo, para a altura ser a do painel aberto. */}
               <div style={{ height }} className="overflow-hidden transition-[height] duration-200 ease-(--ease-out-expo)">
-              <div className={`flex w-[200%] items-start transition-transform duration-200 ease-(--ease-out-expo) ${panel ? '-translate-x-1/2' : 'translate-x-0'}`}>
+              <div className={`relative flex w-[200%] items-start transition-transform duration-200 ease-(--ease-out-expo) ${panel ? '-translate-x-1/2' : 'translate-x-0'}`}>
                 <div ref={mainRef} className="w-1/2 p-1.5" aria-hidden={!!panel} inert={!!panel}>
                   <button type="button" onClick={() => setPanel('contato')} className={row}><MessageCircle className="text-muted-foreground" /><span className="flex-1">Registrar contato</span><ChevronRight className="text-muted-foreground" /></button>
                   {next && <button type="button" disabled={stage.pending} onClick={() => move(next)} className={row}><ArrowRight className="text-muted-foreground" />{COMMERCIAL_STAGES.find((s) => s.key === next)?.label}</button>}
@@ -105,7 +105,7 @@ export function LeadMoreMenu({ leadId, entry, contacts, canDiscard, canBlock }: 
                   {canBlock && <button type="button" onClick={() => setPanel('bloquear')} className={row}><Ban className="text-muted-foreground" /><span className="flex-1">Não contatar</span><ChevronRight className="text-muted-foreground" /></button>}
 
                 </div>
-                <div ref={sideRef} className="w-1/2 p-1.5" aria-hidden={!panel} inert={!panel}>{side}</div>
+                <div ref={sideRef} className="absolute top-0 left-1/2 w-1/2 p-1.5" aria-hidden={!panel} inert={!panel}>{side}</div>
               </div>
               </div>
             </Popover.Popup>
