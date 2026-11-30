@@ -18,6 +18,7 @@ import { BlockLeadButton, InlineEdit, LeadBatchField, LinkSquare } from '@/compo
 import { InstagramCard } from '@/components/leads/instagram-card';
 import { NoteField } from '@/components/leads/note-field';
 import { StrategyPanel } from '@/components/leads/strategy-panel';
+import { ContactMenu, type ContactMenuItem } from '@/components/leads/contact-menu';
 import { DossierTabs } from '@/components/leads/dossier-tabs';
 import { InstagramIcon, instagramUrl, mapsUrl, siteUrl, withProtocol } from '@/components/leads/lead-links';
 import { Badge, Button, Card, LinkButton } from '@/components/ui';
@@ -148,42 +149,50 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
   ].filter((m): m is typeof m & { href: string } => !!m.href);
   const entryInfo = entry ? { leadId: id, leadName: lead.name, leadStage: lead.stage, stage: entry.stage, lost_reason: entry.lost_reason } : null;
 
-  const linkSquares = (
-    <span className="flex gap-1.5">
-      {made.map((m) => <a key={m.label} href={withProtocol(m.href)} target="_blank" rel="noreferrer" aria-label={m.label} data-tip={m.label} className="flex size-9 items-center justify-center rounded-md border border-border bg-blue-500/15 text-blue-400 hover:bg-blue-500/25 [&_svg]:size-4">{m.icon}</a>)}
-      <LinkSquare leadId={id} field="instagram_url" label="Instagram" href={instagramUrl(lead)} text={handle ? `@${handle}` : lead.instagram_url} icon={<InstagramIcon />} placeholder="@perfil ou link" hint="Só fica guardado. Para ler o perfil, use Analisar Instagram." />
-      <LinkSquare leadId={id} field="maps_url" label="Google Meu Negócio" href={mapsHref} text={lead.maps_url ?? null} icon={<MapPin />} placeholder="https://maps.app.goo.gl/…" hint="Ao salvar, o sistema puxa os dados do Google." />
-      <LinkSquare leadId={id} field="website_url" label="Site" href={siteHref} text={lead.website_url} icon={<Globe />} placeholder="clinica.com.br" hint="Ao salvar, o sistema lê o site de novo." />
+  const linkSquares = (small = false) => (
+    <span className={`flex ${small ? 'gap-0.5' : 'gap-1.5'}`}>
+      {made.map((m) => <a key={m.label} href={withProtocol(m.href)} target="_blank" rel="noreferrer" aria-label={m.label} data-tip={m.label} className={`flex items-center justify-center rounded-md text-blue-400 hover:bg-blue-500/25 ${small ? 'size-7 bg-blue-500/10 [&_svg]:size-3.5' : 'size-9 border border-border bg-blue-500/15 [&_svg]:size-4'}`}>{m.icon}</a>)}
+      <LinkSquare small={small} leadId={id} field="instagram_url" label="Instagram" href={instagramUrl(lead)} text={handle ? `@${handle}` : lead.instagram_url} icon={<InstagramIcon />} placeholder="@perfil ou link" hint="Só fica guardado. Para ler o perfil, use Analisar Instagram." />
+      <LinkSquare small={small} leadId={id} field="maps_url" label="Google Meu Negócio" href={mapsHref} text={lead.maps_url ?? null} icon={<MapPin />} placeholder="https://maps.app.goo.gl/…" hint="Ao salvar, o sistema puxa os dados do Google." />
+      <LinkSquare small={small} leadId={id} field="website_url" label="Site" href={siteHref} text={lead.website_url} icon={<Globe />} placeholder="clinica.com.br" hint="Ao salvar, o sistema lê o site de novo." />
     </span>
   );
   const actionsAllowed = availableActions(lead);
 
-  /** Drawer: identificação, faixa da etapa (mudar, avançar, descartar) e faixa de ações (conversa, ligação, email e links). */
+  const contactItems: ContactMenuItem[] = [
+    ...(conversationsHref ? [{ kind: 'conversas' as const, href: conversationsHref }] : crmHref ? [{ kind: 'conversa' as const, href: crmHref }] : []),
+    { kind: 'ligacao', href: withQuery(here, { acao: 'ligacao' }) },
+    { kind: 'email', href: withQuery(here, { acao: 'email' }) },
+  ];
+
+  /** Drawer: quem é (foto, nome, selos e links) e uma barra só com a etapa, o contato e descartar/bloquear. */
   const drawerHeader = (
     <header className="space-y-4">
       <div className="flex items-center gap-3 pr-20">
-        <Avatar name={lead.name} src={profilePic} seed={lead.id} size={48} />
+        <Avatar name={lead.name} src={profilePic} seed={lead.id} size={44} />
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-lg font-semibold tracking-tight"><InlineEdit leadId={id} field="name" value={lead.name} label="Nome" /></h1>
-          <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          <h1 className="truncate text-lg font-semibold leading-tight tracking-tight"><InlineEdit leadId={id} field="name" value={lead.name} label="Nome" /></h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             {!entry && <Badge tone="brand">{TRIAGE_LABEL[lead.stage] ?? 'Novo lead'}</Badge>}
             {lead.flow && <Badge tone={flow.tone}>{flow.label}</Badge>}
             {lead.business_type && <Badge><Briefcase />{lead.business_type}</Badge>}
             {lead.city && <Badge><MapPin />{lead.city}</Badge>}
+            <span className="ml-1 border-l border-border pl-1.5">{linkSquares(true)}</span>
           </div>
         </div>
       </div>
       <Link href={`/painel/leads/${id}`} aria-label="Abrir em tela cheia" data-tip="Abrir em tela cheia" className="absolute -top-2 right-7 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-white/5 hover:text-foreground"><Maximize2 className="size-4" /></Link>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-white/[0.02] p-2">
+      <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
         {entryInfo ? (
           <>
             <EntryStageSelect entry={entryInfo} />
             <AdvanceStageButton entry={entryInfo} className="h-8" />
             {entry?.stage === 'perdido' && entry.lost_reason && <span className="truncate text-xs text-muted-foreground">Motivo: {entry.lost_reason}</span>}
           </>
-        ) : <span className="px-1 text-sm text-muted-foreground">Fora da Pipeline Comercial</span>}
-        <span className="ml-auto flex items-center gap-0.5">
+        ) : <span className="text-sm text-muted-foreground">Fora da Pipeline Comercial</span>}
+        <span className="ml-auto flex items-center gap-1">
+          <ContactMenu items={contactItems} />
           {actionsAllowed.includes('descartar') && (
             <form action={discardLeadAction}>
               <input type="hidden" name="leadId" value={id} />
@@ -192,19 +201,6 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
           )}
           {actionsAllowed.includes('nao_contatar') && <BlockLeadButton leadId={id} />}
         </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="grid flex-1 grid-cols-3 gap-2">
-          {conversationsHref
-            ? <LinkButton href={conversationsHref} scroll={false} variant="outline" className="h-9"><MessagesSquare />Conversas</LinkButton>
-            : crmHref
-              ? <LinkButton href={crmHref} variant="outline" className="h-9"><MessageCircle />Conversa</LinkButton>
-              : <span />}
-          <LinkButton href={withQuery(here, { acao: 'ligacao' })} scroll={false} variant="outline" className="h-9"><Phone />Ligação</LinkButton>
-          <LinkButton href={withQuery(here, { acao: 'email' })} scroll={false} variant="outline" className="h-9"><Mail />Email</LinkButton>
-        </div>
-        {linkSquares}
       </div>
     </header>
   );
@@ -229,7 +225,7 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
       </div>
       <div className="flex flex-wrap items-center gap-2">
         {entryInfo && <EntryStageSelect entry={entryInfo} />}
-        {linkSquares}
+        {linkSquares()}
         <LinkButton href={withQuery(here, { acao: 'ligacao' })} variant="outline" className="h-9"><Phone />Ligação</LinkButton>
         <LinkButton href={withQuery(here, { acao: 'email' })} variant="outline" className="h-9"><Mail />Email</LinkButton>
         <LinkButton href={`/painel/pipeline?lead=${id}`} variant="outline" className="h-9"><LayoutDashboard />Abrir na Pipeline</LinkButton>

@@ -63,8 +63,10 @@ export function InlineEdit({ leadId, field, value, label, display, className, in
 }
 
 /** Quadradinho de um link do lead: clicar abre; passar o mouse mostra o link e o editar. Vazio, o clique já edita. */
-export function LinkSquare({ leadId, field, label, href, text, icon, placeholder, hint }: {
+export function LinkSquare({ leadId, field, label, href, text, icon, placeholder, hint, small }: {
   leadId: string; field: LeadField; label: string; href: string | null; text: string | null; icon: ReactNode; placeholder: string; hint: string;
+  /** Menor, sem borda: na linha do drawer. */
+  small?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<string | null>(null);
@@ -80,7 +82,9 @@ export function LinkSquare({ leadId, field, label, href, text, icon, placeholder
     setOpen(false);
   });
 
-  const box = 'flex size-9 cursor-pointer items-center justify-center rounded-md border border-border bg-input-bg text-muted-foreground outline-none hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:border-brand-bright [&_svg]:size-4';
+  const box = small
+    ? 'flex size-7 cursor-pointer items-center justify-center rounded-md border border-transparent text-muted-foreground outline-none hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:border-brand-bright [&_svg]:size-3.5'
+    : 'flex size-9 cursor-pointer items-center justify-center rounded-md border border-border bg-input-bg text-muted-foreground outline-none hover:bg-white/10 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:border-brand-bright [&_svg]:size-4';
   return (
     <Popover.Root
       open={open}

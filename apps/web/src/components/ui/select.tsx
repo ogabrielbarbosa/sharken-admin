@@ -12,7 +12,7 @@ export type SelectOption = { value: string; label: string; hint?: string };
 const SEARCH_FROM = 8;
 
 const triggerClass =
-  'group/select flex h-9 cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-input-bg pr-2 pl-3 text-left text-sm text-foreground outline-none select-none transition-[border-color,box-shadow,background-color] duration-200 hover:border-border-strong hover:bg-white/5 focus-visible:border-brand-bright focus-visible:ring-3 focus-visible:ring-brand-bright/20 data-popup-open:border-brand-bright disabled:cursor-not-allowed disabled:opacity-50';
+  'group/select flex cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-input-bg pr-2 pl-3 text-left text-sm text-foreground outline-none select-none transition-[border-color,box-shadow,background-color] duration-200 hover:border-border-strong hover:bg-white/5 focus-visible:border-brand-bright focus-visible:ring-3 focus-visible:ring-brand-bright/20 data-popup-open:border-brand-bright disabled:cursor-not-allowed disabled:opacity-50';
 const popupClass =
   'min-w-(--anchor-width) max-w-[min(26rem,var(--available-width))] origin-(--transform-origin) overflow-hidden rounded-md border border-border-strong bg-card text-foreground shadow-overlay outline-none transition-[opacity,scale] duration-150 ease-(--ease-out-expo) data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0';
 const itemClass =
@@ -67,7 +67,7 @@ export function Select({ options, name, value: controlled, defaultValue, onValue
     }
   };
 
-  const trigger = cx(triggerClass, size === 'sm' && 'h-8', !/(^|\s)w-/.test(className ?? '') && 'w-full', className);
+  const trigger = cx(triggerClass, size === 'sm' ? 'h-8' : 'h-9', !/(^|\s)w-/.test(className ?? '') && 'w-full', className);
   const label = <span className="min-w-0 flex-1 truncate">{current?.label ?? 'Escolha'}</span>;
   const hidden = name ? <input ref={input} type="hidden" name={name} value={value} disabled={disabled} /> : null;
 
