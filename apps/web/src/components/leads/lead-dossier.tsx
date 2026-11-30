@@ -174,15 +174,17 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
       <Avatar name={lead.name} src={profilePic} seed={lead.id} size={56} />
       <div className="min-w-0 flex-1 space-y-2">
         <h1 className="truncate pr-20 text-lg font-semibold leading-tight tracking-tight"><InlineEdit leadId={id} field="name" value={lead.name} label="Nome" /></h1>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {!entry && <Badge tone="brand">{TRIAGE_LABEL[lead.stage] ?? 'Novo lead'}</Badge>}
-          {lead.flow && <Badge tone={flow.tone}>{flow.label}</Badge>}
-          {lead.business_type && <Badge><Briefcase />{lead.business_type}</Badge>}
-          {lead.city && <Badge><MapPin />{lead.city}</Badge>}
-        </div>
-        <div className="-ml-1.5 flex items-center gap-0.5">
-          {linkSquares(true)}
-          <LeadMoreMenu leadId={id} entry={entryInfo} contacts={contactItems} canDiscard={actionsAllowed.includes('descartar')} canBlock={actionsAllowed.includes('nao_contatar')} />
+        <div className="flex items-center gap-3">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+            {!entry && <Badge tone="brand">{TRIAGE_LABEL[lead.stage] ?? 'Novo lead'}</Badge>}
+            {lead.flow && <Badge tone={flow.tone}>{flow.label}</Badge>}
+            {lead.business_type && <Badge><Briefcase />{lead.business_type}</Badge>}
+            {lead.city && <Badge><MapPin />{lead.city}</Badge>}
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            {linkSquares(true)}
+            <LeadMoreMenu leadId={id} entry={entryInfo} contacts={contactItems} canDiscard={actionsAllowed.includes('descartar')} canBlock={actionsAllowed.includes('nao_contatar')} />
+          </div>
         </div>
       </div>
       <Link href={`/painel/leads/${id}`} aria-label="Abrir em tela cheia" data-tip="Abrir em tela cheia" className="absolute -top-2 right-7 grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-white/5 hover:text-foreground"><Maximize2 className="size-4" /></Link>

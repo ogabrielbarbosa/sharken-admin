@@ -89,7 +89,7 @@ export function LeadMoreMenu({ leadId, entry, contacts, canDiscard, canBlock }: 
           {stage.pending ? <Loader2 className="size-4 animate-spin" /> : <MoreVertical className="size-4" />}
         </Popover.Trigger>
         <Popover.Portal>
-          <Popover.Positioner sideOffset={6} align="start" className="z-[1100]">
+          <Popover.Positioner sideOffset={6} align="end" className="z-[1100]">
             <Popover.Popup className="w-64 origin-(--transform-origin) overflow-hidden rounded-lg border border-border-strong bg-card text-foreground shadow-overlay outline-none transition-[opacity,scale] duration-150 ease-(--ease-out-expo) data-ending-style:scale-95 data-ending-style:opacity-0 data-starting-style:scale-95 data-starting-style:opacity-0">
               {/* Dois painéis lado a lado: o segundo entra deslizando da direita. */}
               <div style={{ height }} className="overflow-hidden transition-[height] duration-200 ease-(--ease-out-expo)">
