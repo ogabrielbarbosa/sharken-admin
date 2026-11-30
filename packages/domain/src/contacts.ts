@@ -78,7 +78,11 @@ export type Message = {
   deleted_at: string | null;
 };
 
-export type ChatLog = { field: 'estado' | 'responsavel' | 'status'; from: string | null; to: string | null };
+/** `reason` e `note`: motivo e observação de quem fechou o atendimento (só no log que vai para Fechado). */
+export type ChatLog = { field: 'estado' | 'responsavel' | 'status'; from: string | null; to: string | null; reason?: string; note?: string };
+
+/** Motivos fixos ao fechar um atendimento; "Outros" leva o texto escrito. */
+export const CLOSE_REASONS = ['Atendimento concluído', 'Sem resposta do contato', 'Sem interesse', 'Vai retomar depois'] as const;
 
 /** O que impede a pessoa de responder direto: o estado do atendimento ou ele ser de outra pessoa. */
 export type AttendanceGate = 'pendente' | 'fechado' | 'outro_responsavel';

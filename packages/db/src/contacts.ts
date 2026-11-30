@@ -167,6 +167,27 @@ export async function setChatState(db: Db, id: string, to: ChatState, opts: { fr
   return ((data as unknown[] | null) ?? []).length > 0;
 }
 
+/**
+ * Fecha o atendimento. O gatilho do banco grava o log da mudança; o motivo e a observação (opcionais) entram nele.
+ * Devolve falso se o atendimento já estava fechado.
+ */
+export async function closeChat(db: Db, id: string, by: string, close: { reason?: string; note?: string } = {}): Promise<boolean> {
+  const before = new Date(Date.now() - 1000).toISOString();
+  const changed = await setChatState(db, id, 'fechado', { by });
+  const reason = close.reason?.trim().slice(0, 200);
+  const note = close.note?.trim().slice(0, 2000);
+  if (!changed || (!reason && !note)) return changed;
+  const { data, error } = await db.from('messages').select('id, meta').eq('contact_id', id).eq('direction', 'log').eq('sent_by', by)
+    .gte('at', before).order('at', { ascending: false }).limit(5);
+  if (error) throw new Error(error.message);
+  const log = ((data ?? []) as { id: string; meta: { log?: { field: string; to: string | null } } }[])
+    .find((m) => m.meta.log?.field === 'estado' && m.meta.log.to === 'fechado');
+  if (!log) return changed;
+  const { error: updateError } = await db.from('messages').update({ meta: { ...log.meta, log: { ...log.meta.log, ...(reason ? { reason } : {}), ...(note ? { note } : {}) } } }).eq('id', log.id);
+  if (updateError) throw new Error(updateError.message);
+  return changed;
+}
+
 export async function countBoxes(db: Db): Promise<Record<CrmBox, number>> {
   const { data, error } = await db.rpc('crm_box_counts', { p_workspace: workspaceOf(db) });
   if (error) throw new Error(error.message);

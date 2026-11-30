@@ -24,7 +24,7 @@ import {
   saveMaterialUrl,
   sendMessage,
   openChat,
-  setChatState,
+  closeChat,
   setResponsible,
   setContactStatus,
   updateContact,
@@ -309,8 +309,9 @@ export async function closeDealAction(input: CloseDealInput): Promise<CloseDealR
   }
 }
 
-export async function closeChatAction(contactId: string): Promise<Result> {
-  return guarded(async () => { await setChatState(await authedDb(), contactId, 'fechado', { by: (await getSession()).user.id }); });
+/** Fecha o atendimento com motivo e observação opcionais, gravados no log do fechamento. */
+export async function closeChatAction(contactId: string, close: { reason?: string; note?: string } = {}): Promise<Result> {
+  return guarded(async () => { await closeChat(await authedDb(), contactId, (await getSession()).user.id, close); });
 }
 
 /** Abre o atendimento (pendente ou fechado). Quem abre vira o responsável. */

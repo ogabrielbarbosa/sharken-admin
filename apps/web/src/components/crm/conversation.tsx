@@ -9,6 +9,7 @@ import { closeChatAction, markReadAction, openChatAction, prepareMaterialAction,
 import { Button, ErrorNote, Select } from '@/components/ui';
 import { crmHref, STATUS_LABEL, withoutDraftParams } from '@/lib/crm';
 import { Avatar } from './avatar';
+import { CloseChatDialog } from './close-chat-dialog';
 import { Composer, type QuickReplyItem, type Template, type Variable } from './composer';
 import { STAGE_OPTIONS, useStageChange, type EntryInfo } from './stage-control';
 import { replaceChatUrl, useChatUrl } from './use-chat-url';
@@ -54,6 +55,8 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
   const [dropped, setDropped] = useState<{ file: File; n: number } | null>(null);
   /** Abrindo ou fechando o atendimento. */
   const [changing, setChanging] = useState(false);
+  /** Pop-up do motivo de fechamento aberto. */
+  const [askingClose, setAskingClose] = useState(false);
   const [dragging, setDragging] = useState(false);
   const dragDepth = useRef(0);
   const [intervening, setIntervening] = useState(false);
@@ -70,22 +73,31 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
   }, [serverIds]);
   const shown = useMemo(() => [...messages, ...optimistic.filter((m) => !serverIds.has(m.client_message_id))], [messages, optimistic, serverIds]);
 
-  // A aba segue o estado quando ele muda (enviou num fechado, fechou, reabriu, chegou mensagem). Fora isso a pessoa
-  // troca de aba à vontade com a conversa aberta.
+  // A aba segue o estado quando ele muda (enviou num fechado, reabriu, chegou mensagem). Fechar não leva para
+  // Fechados: a conversa só sai da tela (closeChat). Fora isso a pessoa troca de aba à vontade com a conversa aberta.
   const followed = useRef<string | null>(null);
   useEffect(() => {
     const state = contact.chat_state;
     if (followed.current === state) return;
     followed.current = state;
-    if (search || closing || state === tab) return;
+    if (search || closing || state === tab || state === 'fechado') return;
     replaceChatUrl(state, { contato: contact.id, filters });
   }, [contact.id, contact.chat_state, tab, search, closing, filters]);
 
-  async function closeChat() {
+  /** Pede o motivo; o fechamento sai do pop-up. */
+  function closeChat() {
+    setAskingClose(true);
+    return Promise.resolve();
+  }
+
+  /** Fecha e tira a conversa da tela, na mesma aba. */
+  async function confirmClose(close: { reason?: string; note?: string }): Promise<boolean> {
     setChanging(true);
-    const out = await closeChatAction(contact.id).finally(() => setChanging(false));
-    if (!out.ok) return setError(out.error);
+    const out = await closeChatAction(contact.id, close).finally(() => setChanging(false));
+    if (!out.ok) { setError(out.error); return false; }
     setReplyTo(null);
+    router.replace(crmHref(tab, { q: search, filters }), { scroll: false });
+    return true;
   }
 
   async function openChat() {
@@ -263,6 +275,7 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
         </div>
       )}
       {stage.dialog}
+      {askingClose && <CloseChatDialog contactName={contact.name} onClose={() => setAskingClose(false)} onConfirm={confirmClose} />}
       {(error ?? stage.error) && <div className="px-4 pt-3"><ErrorNote>{error ?? stage.error}</ErrorNote></div>}
 
       <Thread messages={shown} legacy={legacy} now={now} onRetry={(m) => void retry(m)} onReply={!gated && !blockReason ? setReplyTo : null} people={people} />

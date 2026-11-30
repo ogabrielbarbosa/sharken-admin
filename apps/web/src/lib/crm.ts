@@ -203,7 +203,8 @@ export function chatLogLabel(log: ChatLog, by: string | null, nameOf: (id: strin
   const change = `de ${label(log.from)} para ${label(log.to)}`;
   if (log.field === 'status') return `${who} alterou o status ${change}`;
   const verb = log.to === 'aberto' ? 'abriu o atendimento' : log.to === 'fechado' ? 'fechou o atendimento' : 'marcou o atendimento como pendente';
-  return `${who} ${verb} (${change})`;
+  const why = [log.reason, log.note].filter(Boolean).join(' — ');
+  return `${who} ${verb} (${change})${why ? ` · ${why}` : ''}`;
 }
 
 /** Mudança de etapa da Comercial como log da conversa (contato com lead): quem moveu, de qual etapa para qual. */
