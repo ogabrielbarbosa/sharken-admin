@@ -5,6 +5,7 @@ import { createContact, findContactByLid, findContactByPhone, setContactStatus, 
 import { enqueueJob } from './jobs';
 import { getLead, logEvent, updateLead } from './leads';
 import { advanceEntry, getEntry } from './pipeline-entries';
+import { recordStrategyReply } from './strategies';
 import { applyEdit, applyPollVote, applyReaction, applyRevoke, applyStatus, findByExternalId, findPendingEcho, insertMessage, messagePreview } from './messages';
 
 export const MEDIA_BUCKET = 'whatsapp-media';
@@ -118,6 +119,11 @@ async function applyInboundStatus(db: Db, contact: Contact, now: Date, history?:
       if (!stale) await advanceEntry(db, contact.lead_id, 'resposta');
     } catch (err) {
       console.error('whatsapp-ingest: resposta na pipeline falhou', err);
+    }
+    try {
+      await recordStrategyReply(db, contact.lead_id, 'whatsapp', history?.at ?? now);
+    } catch (err) {
+      console.error('whatsapp-ingest: resposta na estratégia falhou', err);
     }
   }
 }

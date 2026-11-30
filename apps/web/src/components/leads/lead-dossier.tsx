@@ -1,5 +1,5 @@
 import {
-  batchIdsOfLead, clientsByLead, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getEntry, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
+  batchIdsOfLead, clientsByLead, getActiveRun, listStrategies, pastRuns, countPanelEmailsSince, createAdminClient, getContactByLead, getEmail, getEntry, getLead, INSTAGRAM_MEDIA_JOB, lastLeadJob, listBatches, listEvents, listLeadCalls,
   listLeadEmails, listLeadWhatsApp, listSentMaterial, messagePreview, REFRESH_LEAD_JOB, workspaceEmailAddress,
 } from '@lps/db';
 import { availableActions, CALL_OUTCOMES, commercialStageLabel, describeEvent, formatDuration, formatPhone, instagramHandle } from '@lps/domain';
@@ -17,6 +17,7 @@ import { LeadTimeline, type TimelineItem } from '@/components/leads/lead-timelin
 import { BlockLeadButton, InlineEdit, LeadBatchField, LinkSquare } from '@/components/leads/editable';
 import { InstagramCard } from '@/components/leads/instagram-card';
 import { NoteField } from '@/components/leads/note-field';
+import { StrategyPanel } from '@/components/leads/strategy-panel';
 import { InstagramIcon, instagramUrl, mapsUrl, siteUrl, withProtocol } from '@/components/leads/lead-links';
 import { Badge, Button, Card, LinkButton } from '@/components/ui';
 import { AutoRefresh } from '@/components/ui/auto-refresh';
@@ -108,6 +109,7 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
     getEntry(db, id),
     listSentMaterial(db, id),
   ]);
+  const [activeRun, strategies, past] = await Promise.all([getActiveRun(db, id), listStrategies(db, { onlyActive: true }), pastRuns(db, id)]);
   const drawer = variant === 'drawer';
   const option = (b: (typeof batches)[number]) => ({ value: b.id, label: batchLabel(b) });
   const reading = lead.stage === 'analisando' || refreshJob?.status === 'pendente' || refreshJob?.status === 'executando';
@@ -378,6 +380,17 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
     </Card>
   );
 
+  const strategy = (
+    <StrategyPanel
+      leadId={id}
+      leadName={lead.name}
+      strategies={strategies.map((s) => ({ id: s.id, name: s.name }))}
+      active={activeRun}
+      past={past.map((p) => ({ id: p.id, strategy_name: p.strategy_name, started_at: p.started_at, ended_at: p.ended_at }))}
+      members={Object.fromEntries(members.map((m) => [m.id, m.name]))}
+    />
+  );
+
   const comment = <Card className="p-5"><NoteField leadId={id} field="comment" initial={lead.comment} label="Comentário interno" placeholder="Não vai para o lead" /></Card>;
 
   const enrichment = (
@@ -394,6 +407,7 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
         <div className="relative space-y-4">
           {drawerHeader}
           {notices}
+          {strategy}
           {stats}
           {nextAction}
           {material}
@@ -411,7 +425,7 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
           {stats}
           <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
             <div className="min-w-0 space-y-4">{activities}{analysis}{instagram}</div>
-            <aside className="min-w-0 space-y-4">{nextAction}{material}{data}{comment}{enrichment}</aside>
+            <aside className="min-w-0 space-y-4">{strategy}{nextAction}{material}{data}{comment}{enrichment}</aside>
           </div>
         </main>
       )}

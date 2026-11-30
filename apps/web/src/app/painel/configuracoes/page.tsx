@@ -1,13 +1,14 @@
 import { getEnv } from '@lps/config';
 import { createAdminClient, getWorkspaceApify, getWorkspaceBilling, getWorkspaceEmail, listCatalog, listProfiles, listQuickReplies, pendingInvites, scopeDb, type Workspace } from '@lps/db';
 import { CYCLES, formatBRL, QUICK_REPLY_VARIABLES, maskApiKey, maskApifyToken } from '@lps/domain';
-import { Archive, ArchiveRestore, AtSign, Building2, Radar, ChartColumn, Check, Clock, CreditCard, LogIn, MessageSquareText, Package, Plug, Plus, Trash2, Unplug, UserPlus, Users, X } from 'lucide-react';
+import { Archive, ArchiveRestore, AtSign, Building2, Radar, ChartColumn, Check, Clock, CreditCard, LogIn, MessageSquareText, Package, Plug, Plus, Route, Trash2, Unplug, UserPlus, Users, X } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { WhatsAppConnection, whatsappIntro } from '@/components/connections/whatsapp-connection';
 import { CostsTab } from '@/components/settings/costs-tab';
 import { ProfileEditor } from '@/components/settings/profile-editor';
 import { QuickRepliesManager } from '@/components/settings/quick-replies-manager';
+import { StrategiesTab } from '@/components/settings/strategies-tab';
 import { Topbar } from '@/components/layout/topbar';
 import { WhatsAppIcon } from '@/components/ui/whatsapp-icon';
 import { Badge, Button, Card, Field, Input, Select } from '@/components/ui';
@@ -21,7 +22,7 @@ import {
   saveCatalogItemAction, saveWorkspaceAction, switchWorkspaceAction, toggleCatalogItemAction,
 } from './actions';
 
-type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'custos' | 'servicos' | 'mensagens' | 'mcp' | 'workspaces';
+type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'custos' | 'servicos' | 'estrategias' | 'mensagens' | 'mcp' | 'workspaces';
 const ROLE = { owner: 'Dono', member: 'Membro' } as const;
 const HERE = '/painel/configuracoes';
 
@@ -58,7 +59,7 @@ function Section({ title, description, children, footer }: { title: string; desc
 
 const initial = (name: string) => name.trim().slice(0, 1).toUpperCase() || 'W';
 
-export default async function ConfiguracoesPage({ searchParams }: { searchParams: Promise<{ aba?: string; erro?: string; ok?: string }> }) {
+export default async function ConfiguracoesPage({ searchParams }: { searchParams: Promise<{ aba?: string; erro?: string; ok?: string; estrategia?: string }> }) {
   const params = await searchParams;
   const { user, isAdmin, workspaces, workspace } = await getSession();
   const canEdit = isAdmin || workspace.role === 'owner';
@@ -69,6 +70,7 @@ export default async function ConfiguracoesPage({ searchParams }: { searchParams
     { key: 'email', label: 'Email', icon: AtSign },
     { key: 'mensagens', label: 'Mensagens rápidas', icon: MessageSquareText },
     { key: 'servicos', label: 'Serviços', icon: Package },
+    { key: 'estrategias', label: 'Estratégias', icon: Route },
     { key: 'pagamentos', label: 'Pagamentos', icon: CreditCard },
     { key: 'apify', label: 'Apify', icon: Radar },
     ...(canEdit ? [{ key: 'custos' as const, label: 'Custos', icon: ChartColumn }] : []),
@@ -137,6 +139,8 @@ export default async function ConfiguracoesPage({ searchParams }: { searchParams
           {tab === 'mensagens' && <QuickRepliesTab workspace={workspace} canEdit={canEdit} />}
 
           {tab === 'servicos' && <CatalogTab workspaceId={workspace.id} canEdit={canEdit} />}
+
+          {tab === 'estrategias' && <StrategiesTab workspaceId={workspace.id} canEdit={canEdit} strategyId={params.estrategia} />}
 
           {tab === 'pagamentos' && <BillingTab workspaceId={workspace.id} canEdit={canEdit} />}
 

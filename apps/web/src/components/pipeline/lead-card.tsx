@@ -1,10 +1,10 @@
 import type { ChatState, ContactStatus, Lead, PipelineEntry } from '@lps/domain';
-import { CalendarClock, Check, Eye, EyeOff, MessagesSquare, Plus } from 'lucide-react';
+import { CalendarClock, Check, Eye, EyeOff, MessagesSquare, Plus, Route } from 'lucide-react';
 import Link, { useLinkStatus } from 'next/link';
 import { createContext, useContext, type ReactNode } from 'react';
 import { QuickLinks } from '@/components/leads/quick-links';
 import type { Member } from '@/lib/members';
-import { daysInStage, type MaterialOpened } from '@/lib/commercial-board';
+import { daysInStage, type CardStrategy, type MaterialOpened } from '@/lib/commercial-board';
 import { formatDateTime, leadMeta } from '@/lib/lead-labels';
 import { ResponsiblePicker } from './responsible-picker';
 
@@ -105,10 +105,12 @@ export type EntryCardProps = {
   materialHref?: (kind: 'pagina' | 'video') => string;
   /** Em Material enviado: o que foi aberto. Ausente quando o material não saiu por link rastreado. */
   opened?: MaterialOpened;
+  /** Estratégia que o lead segue e o próximo step. */
+  strategy?: CardStrategy;
 };
 
 /** Cartão da Pipeline Comercial: nome, origem, responsável da entrada, dias na etapa, retorno e o que importa na etapa. */
-export function EntryCard({ entry, lead, origin, href, active, contactsCount, now, drag, materialHref, opened }: EntryCardProps) {
+export function EntryCard({ entry, lead, origin, href, active, contactsCount, now, drag, materialHref, opened, strategy }: EntryCardProps) {
   const { members, pending, assign } = useContext(ResponsibleContext);
   return (
     <Shell lead={lead} active={active} drag={drag}>
@@ -129,6 +131,17 @@ export function EntryCard({ entry, lead, origin, href, active, contactsCount, no
             <QuickLinks lead={lead} />
           </span>
         </span>
+        {strategy && (
+          <span className="mt-1.5 flex items-start gap-1 text-xs" data-tip={strategy.name}>
+            <Route className="mt-0.5 size-3 shrink-0 text-brand-soft" />
+            <span className="min-w-0">
+              <span className="block truncate text-muted-foreground">{strategy.name}</span>
+              {strategy.next
+                ? <span className={`block truncate ${strategy.late ? 'text-warning' : ''}`}>Próximo: {strategy.next}{strategy.due ? ` · ${strategy.due}` : ''}</span>
+                : <span className="block text-success">Cadência concluída</span>}
+            </span>
+          </span>
+        )}
         {(lead.next_action_at || contactsCount > 1) && (
           <span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
             {lead.next_action_at && (

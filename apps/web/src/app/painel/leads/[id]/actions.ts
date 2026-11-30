@@ -1,7 +1,7 @@
 'use server';
 
 import { getEnv } from '@lps/config';
-import { addToDoNotContact, getEmail, getLead, insertCall, markMaterialSent, moveLead, OPT_OUT_REASON, logEvent, prepareMaterial, setNextAction, syncEntryWithLead } from '@lps/db';
+import { addToDoNotContact, getEmail, getLead, insertCall, markMaterialSent, moveLead, OPT_OUT_REASON, logEvent, prepareMaterial, recordStrategyReply, setNextAction, syncEntryWithLead } from '@lps/db';
 import { isCallOutcome, nextActionInDays, OPT_OUT_LOST_REASON, parseDuration, parseLocalDateTime, unfilledFields, type Lead } from '@lps/domain';
 import { sendLeadEmail } from '@lps/integrations';
 import { revalidatePath } from 'next/cache';
@@ -114,6 +114,8 @@ export async function logCallAction(form: FormData): Promise<{ error?: string }>
     lead_id: lead.id, direction: text(form, 'direction') === 'entrada' ? 'entrada' : 'saida', phone: text(form, 'phone') || lead.phone_e164,
     outcome, duration_seconds: duration, note: text(form, 'note') || null, by_id: user.id,
   });
+  // Ligação atendida conta como resposta na estratégia do lead (se ainda não tinha).
+  if (outcome === 'atendeu') await recordStrategyReply(db, lead.id, 'ligacao').catch((err) => console.error('lead: resposta na estratégia falhou', err));
   if (outcome === 'pediu_para_parar') await optOut(db, lead, 'ligacao_pediu_para_parar', user.id);
   else if (next) await setNextAction(db, lead.id, next, text(form, 'retorno_nota') || null, user.id);
   else if (lead.next_action_at && form.get('concluir') === 'on') await setNextAction(db, lead.id, null, null, user.id);

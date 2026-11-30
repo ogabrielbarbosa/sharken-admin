@@ -1,4 +1,4 @@
-import { commercialStagesOf, LEADS_PAGE, listAllLeads, listBatches, listLeads, NO_BATCH, type LeadListRow } from '@lps/db';
+import { commercialStagesOf, LEADS_PAGE, listAllLeads, listBatches, listLeads, listStrategies, NO_BATCH, type LeadListRow } from '@lps/db';
 import { applyReviewFilter, countByOption, isFiltering, parseReviewFilter, serializeReviewFilter, type Lead } from '@lps/domain';
 import { ChevronLeft, ChevronRight, ExternalLink, Loader2, Phone, Plus, Star, Users } from 'lucide-react';
 import { redirect } from 'next/navigation';
@@ -65,7 +65,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
   const loose = id === NO_BATCH;
   const running = !loose && (batch.status === 'buscando' || batch.status === 'analisando');
 
-  const [all, batches] = await Promise.all([listLeads(db, id), listBatches(db)]);
+  const [all, batches, strategies] = await Promise.all([listLeads(db, id), listBatches(db), listStrategies(db, { onlyActive: true })]);
   const now = new Date();
   const commercial = await commercialStagesOf(db, all.map((l) => l.id));
   const toReview = all.filter((l) => commercial.get(l.id) === 'novo_lead');
@@ -114,7 +114,7 @@ export default async function BatchPage({ params, searchParams }: { params: Prom
         {running && <Arriving leads={analyzing} searching={batch.status === 'buscando'} quantity={batch.source === 'instagram_profile' ? null : batch.quantity} phase={phase} />}
         <ActiveFilters batchId={id} filter={filter} shown={reviewed.length} total={toReview.length} />
         {rows.length > 0 ? (
-          <LeadsTable leads={rows} batchesById={Object.fromEntries(batches.map((b) => [b.id, b]))} selectable />
+          <LeadsTable leads={rows} batchesById={Object.fromEntries(batches.map((b) => [b.id, b]))} selectable strategies={strategies.map((s) => ({ id: s.id, name: s.name }))} />
         ) : !running && (
           <EmptyState
             icon={<Users />}

@@ -1,5 +1,6 @@
 import { describeChange, type LeadChange } from './lead-edit';
 import { commercialStageLabel } from './pipelines';
+import { REPLY_CHANNELS, type ReplyChannel } from './strategies';
 import { canTransition, type LeadStage } from './stages';
 
 export type LeadAction = 'descartar' | 'nao_contatar';
@@ -63,6 +64,18 @@ export function describeEvent(event: { type: string; data?: unknown }): string {
     const d = (event.data ?? {}) as { from?: string | null; to?: string; automatico?: boolean };
     const move = d.from ? `${commercialStageLabel(d.from)} → ${commercialStageLabel(d.to)}` : `entrou em ${commercialStageLabel(d.to)}`;
     return `Pipeline: ${move}${d.automatico ? ' (automático)' : ''}`;
+  }
+  if (event.type.startsWith('estrategia_')) {
+    const d = (event.data ?? {}) as { estrategia?: string; step?: string; canal?: string | null; objecao?: string | null };
+    const name = d.estrategia ?? 'estratégia';
+    switch (event.type) {
+      case 'estrategia_entrou': return `Entrou na estratégia ${name}`;
+      case 'estrategia_saiu': return `Saiu da estratégia ${name}`;
+      case 'estrategia_step': return `${name}: ${d.step ?? 'step'} feito`;
+      case 'estrategia_step_desfeito': return `${name}: desmarcou ${d.step ?? 'step'}`;
+      case 'estrategia_resposta': return d.canal ? `${name}: respondeu por ${REPLY_CHANNELS[d.canal as ReplyChannel] ?? d.canal}` : `${name}: resposta desmarcada`;
+      case 'estrategia_objecao': return d.objecao ? `${name}: objeção "${d.objecao}"` : `${name}: objeção removida`;
+    }
   }
   if (event.type === 'material_aberto') return (event.data as { kind?: string } | null)?.kind === 'video' ? 'Abriu o vídeo' : 'Abriu a página';
   if ((event.data as { restaurado?: boolean } | null | undefined)?.restaurado) return 'Voltou dos Descartados';

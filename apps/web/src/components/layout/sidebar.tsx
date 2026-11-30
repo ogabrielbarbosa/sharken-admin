@@ -1,6 +1,6 @@
 'use client';
 
-import { BookOpen, FilePenLine, KanbanSquare, Layers, LayoutGrid, LogOut, MessageCircle, Settings, Users } from 'lucide-react';
+import { BookOpen, FilePenLine, KanbanSquare, Layers, LayoutGrid, LogOut, MessageCircle, Route, Settings, Users } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { signOut } from '@/app/login/actions';
@@ -14,6 +14,7 @@ const before: Item[] = [
   { href: '/painel', label: 'Overview', icon: LayoutGrid, exact: true },
   { href: '/painel/leads', label: 'Leads', icon: Layers },
   { href: '/painel/pipeline', label: 'Pipeline', icon: KanbanSquare },
+  { href: '/painel/estrategias', label: 'Estratégias', icon: Route },
 ];
 const after: Item[] = [
   { href: '/painel/contratos', label: 'Contratos', icon: FilePenLine },

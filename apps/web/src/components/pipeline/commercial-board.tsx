@@ -3,7 +3,7 @@
 import { COMMERCIAL_STAGES, OPT_OUT_LOST_REASON, type CommercialStage } from '@lps/domain';
 import { useState } from 'react';
 import { moveEntryAction, setEntryResponsibleAction } from '@/app/painel/pipeline/actions';
-import { groupEntries, pipelineHref, type BoardEntry, type MaterialOpened, type PipelineFilters } from '@/lib/commercial-board';
+import { groupEntries, pipelineHref, type BoardEntry, type CardStrategy, type MaterialOpened, type PipelineFilters } from '@/lib/commercial-board';
 import type { Member } from '@/lib/members';
 import { Column } from './column';
 import { EntryCard, ResponsibleContext, type CardContact } from './lead-card';
@@ -29,13 +29,15 @@ const LABEL = Object.fromEntries(COMMERCIAL_STAGES.map((s) => [s.key, s.label]))
  * Quadro da Pipeline Comercial. Qualquer card vai para qualquer coluna; soltar em Perdido pede o motivo
  * (e, vindo de Novo lead, oferece Descartar). Perdido fica recolhida, como Descartados no quadro do batch.
  */
-export function CommercialBoard({ entries, origins, contacts, opened, filters, openId, members, now }: {
+export function CommercialBoard({ entries, origins, contacts, opened, strategies, filters, openId, members, now }: {
   entries: BoardEntry[];
   /** Nome da origem de cada lead (batch ou "Manual"). */
   origins: Record<string, string>;
   contacts: Record<string, CardContact[]>;
   /** Material enviado: o que cada lead abriu. */
   opened: Record<string, MaterialOpened>;
+  /** Estratégia de cada lead que segue uma. */
+  strategies: Record<string, CardStrategy>;
   filters: PipelineFilters;
   openId?: string;
   members: Member[];
@@ -113,6 +115,7 @@ export function CommercialBoard({ entries, origins, contacts, opened, filters, o
                   drag={{ onStart: () => setDragging(entry), onEnd: () => setDragging(null) }}
                   materialHref={(kind) => pipelineHref(filters, { lead: entry.lead_id, material: kind })}
                   opened={opened[entry.lead_id]}
+                  strategy={strategies[entry.lead_id]}
                 />
               ))}
             </Column>

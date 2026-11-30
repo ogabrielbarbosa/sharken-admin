@@ -44,7 +44,10 @@ export function materialOpened(links: MaterialLinkRow[]): Record<string, Materia
   return out;
 }
 
-export type PipelineFilters = { origem?: string; responsavel?: string };
+export type PipelineFilters = { origem?: string; responsavel?: string; estrategia?: string };
+
+/** O que o card mostra da estratégia do lead: o nome e o próximo step (com o prazo). */
+export type CardStrategy = { name: string; next: string | null; due: string | null; late: boolean };
 
 /** Endereço do quadro com os filtros e, opcionalmente, o lead aberto (e qual material colar). */
 /** `lead`: o drawer com a ficha; com `material`, o campo do link; com `conversas`, a lista de conversas do lead. */
@@ -52,6 +55,7 @@ export function pipelineHref(filters: PipelineFilters, open: { lead?: string; ma
   const p = new URLSearchParams();
   if (filters.origem) p.set('origem', filters.origem);
   if (filters.responsavel) p.set('responsavel', filters.responsavel);
+  if (filters.estrategia) p.set('estrategia', filters.estrategia);
   if (open.lead) p.set('lead', open.lead);
   if (open.lead && open.material) p.set('material', open.material);
   if (open.lead && open.conversas) p.set('conversas', '1');

@@ -1,7 +1,7 @@
 import { getEnv } from '@lps/config';
 import {
   advanceEntry, createAdminClient, getEntry, getWorkspaceEmail, insertEmail, insertEmailLinks, insertSyncedEmail, isEmailBlocked, lastSentTo, leadOfThread, leadsByEmails, listWorkspaceEmails,
-  logEvent, scopeDb, unmatchedPanelEmail, updateEmail, updateWorkspaceEmail, type Db, type EmailRow, type WorkspaceEmail,
+  logEvent, recordStrategyReply, scopeDb, unmatchedPanelEmail, updateEmail, updateWorkspaceEmail, type Db, type EmailRow, type WorkspaceEmail,
 } from '@lps/db';
 import {
   bouncedAddresses, extractUrls, htmlToText, isBounceSender, isZohoAccountsServer, looksLikeStopRequest, parseAddresses, stripQuoted, textToEmailHtml, zohoMailBase,
@@ -284,6 +284,11 @@ async function storeMessage(db: Db, mailbox: MailboxReader, folderId: string, m:
       if (!stale) await advanceEntry(db, leadId, 'resposta');
     } catch (err) {
       console.error('zoho-mail: resposta na pipeline falhou', err);
+    }
+    try {
+      await recordStrategyReply(db, leadId, 'email', at);
+    } catch (err) {
+      console.error('zoho-mail: resposta na estratégia falhou', err);
     }
   }
 }

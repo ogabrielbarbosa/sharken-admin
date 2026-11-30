@@ -47,3 +47,4 @@ export * from './apify-costs';
 export * from './lead-edit';
 export * from './email';
 export * from './pipelines';
+export * from './strategies';

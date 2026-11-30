@@ -2,13 +2,14 @@
 
 import type { LeadListRow } from '@lps/db';
 import { BATCH_SOURCE_LABEL, batchName, batchSource, canDiscard, COMMERCIAL_STAGES, formatPhone, type Batch } from '@lps/domain';
-import { Trash2 } from 'lucide-react';
+import { Route, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { discardAction } from '@/app/painel/pipeline/actions';
+import { startStrategyForLeadsAction } from '@/app/painel/leads/[id]/strategy-actions';
 import { Notice, useStageAction } from '@/components/pipeline/stage-action';
 import { QuickLinks } from '@/components/leads/quick-links';
-import { Badge, Button, Card, Table } from '@/components/ui';
+import { Badge, Button, Card, Select, Table } from '@/components/ui';
 import { formatDate } from '@/lib/lead-labels';
 
 const COMMERCIAL_LABEL = Object.fromEntries(COMMERCIAL_STAGES.map((s) => [s.key, s.label]));
@@ -29,8 +30,10 @@ const checkbox = 'size-4 cursor-pointer accent-[#1f88c0] disabled:cursor-not-all
  * Leads em tabela: nome, links, tipo de negócio, fonte, batches em que apareceram e a etapa na Comercial.
  * Com `selectable`, cada linha tem uma caixa de seleção e os escolhidos podem ser descartados de uma vez.
  */
-export function LeadsTable({ leads, batchesById, selectable }: { leads: LeadListRow[]; batchesById: Record<string, Batch>; selectable?: boolean }) {
+export function LeadsTable({ leads, batchesById, selectable, strategies = [] }: { leads: LeadListRow[]; batchesById: Record<string, Batch>; selectable?: boolean; strategies?: { id: string; name: string }[] }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [strategy, setStrategy] = useState(strategies[0]?.id ?? '');
+  const [done, setDone] = useState<string | null>(null);
   const { pending, notice, run } = useStageAction();
   const options = leads.filter(discardable);
   // Só conta quem ainda está na página e pode ser descartado (a lista muda depois de descartar).
@@ -43,6 +46,11 @@ export function LeadsTable({ leads, batchesById, selectable }: { leads: LeadList
     return next;
   });
   const discard = () => run(() => discardAction(chosen), (r) => { if (r.ok) setSelected(new Set()); });
+  // Coloca os escolhidos na estratégia (o lote dela); quem já estava nela fica como está.
+  const enroll = () => run(async () => {
+    const r = await startStrategyForLeadsAction(chosen, strategy);
+    return r.ok ? { ok: true } : r;
+  }, (r) => { if (r.ok) { setSelected(new Set()); setDone('Leads colocados na estratégia. O D0 é hoje.'); } });
 
   const head = [
     'Lead', 'Links', 'Tipo de negócio', <span key="f" className="whitespace-nowrap">Encontrado em</span>, 'Batch', 'Comercial',
@@ -67,10 +75,17 @@ export function LeadsTable({ leads, batchesById, selectable }: { leads: LeadList
         <div className="mb-3 flex animate-fade-in flex-wrap items-center gap-2 rounded-lg border border-border bg-card px-4 py-2 text-sm">
           <span className="font-medium">{chosen.length} {chosen.length === 1 ? 'selecionado' : 'selecionados'}</span>
           <Button variant="ghost" disabled={pending} onClick={() => setSelected(new Set())}>Limpar</Button>
-          <Button variant="danger" disabled={pending} onClick={discard} className="ml-auto"><Trash2 />Descartar</Button>
+          {strategies.length > 0 && (
+            <span className="ml-auto flex items-center gap-2">
+              <Select aria-label="Estratégia" size="sm" className="w-48" value={strategy} onValueChange={setStrategy} options={strategies.map((x) => ({ value: x.id, label: x.name }))} disabled={pending} />
+              <Button variant="outline" disabled={pending || !strategy} onClick={enroll}><Route />Colocar na estratégia</Button>
+            </span>
+          )}
+          <Button variant="danger" disabled={pending} onClick={discard} className={strategies.length ? '' : 'ml-auto'}><Trash2 />Descartar</Button>
         </div>
       )}
       {notice && <div className="mb-3"><Notice notice={notice} /></div>}
+      {done && !notice && chosen.length === 0 && <p role="status" className="mb-3 rounded-md bg-success/10 px-3 py-2 text-sm text-success">{done}</p>}
       <Card>
         <Table head={head}>
           {leads.map((lead) => {
