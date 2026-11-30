@@ -2,7 +2,7 @@
 
 import { Popover } from '@base-ui/react/popover';
 import { COMMERCIAL_STAGES, nextCommercialStage, type CommercialStage } from '@lps/domain';
-import { ArrowRight, Ban, Check, ChevronLeft, ChevronRight, Loader2, Mail, MessageCircle, MessagesSquare, MoreVertical, Phone, Trash2 } from 'lucide-react';
+import { ArrowRight, Ban, ChevronLeft, ChevronRight, Loader2, Mail, MessageCircle, MessagesSquare, MoreVertical, Phone, Trash2 } from 'lucide-react';
 import Link from 'next/link';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useStageChange, type EntryInfo } from '@/components/crm/stage-control';
@@ -30,8 +30,8 @@ function SubHeader({ title, onBack }: { title: string; onBack: () => void }) {
 }
 
 /**
- * O "⋮" do cabeçalho do drawer: as ações do lead (registrar contato, avançar, descartar, não contatar) e a posição
- * na Pipeline, onde clicar numa etapa move o card. Registrar contato e Não contatar abrem um segundo painel, que desliza.
+ * O "⋮" do cabeçalho do drawer: registrar contato, avançar para a etapa seguinte, descartar e não contatar.
+ * Registrar contato e Não contatar abrem um segundo painel, que desliza.
  */
 export function LeadMoreMenu({ leadId, entry, contacts, canDiscard, canBlock }: {
   leadId: string;
@@ -56,7 +56,6 @@ export function LeadMoreMenu({ leadId, entry, contacts, canDiscard, canBlock }: 
     if (el) setHeight(el.offsetHeight);
   }, [open, panel, shown]);
   const next = entry ? nextCommercialStage(entry.stage) : null;
-  const current = entry ? COMMERCIAL_STAGES.findIndex((s) => s.key === entry.stage) : -1;
   const close = () => { setOpen(false); setPanel(null); };
   const move = (to: CommercialStage) => { close(); stage.change(to); };
 
@@ -105,35 +104,6 @@ export function LeadMoreMenu({ leadId, entry, contacts, canDiscard, canBlock }: 
                   )}
                   {canBlock && <button type="button" onClick={() => setPanel('bloquear')} className={row}><Ban className="text-muted-foreground" /><span className="flex-1">Não contatar</span><ChevronRight className="text-muted-foreground" /></button>}
 
-                  {entry && (
-                    <div className="mt-1.5 border-t border-border pt-2">
-                      <p className="px-2 pb-1 text-xs text-muted-foreground">Na pipeline</p>
-                      <ol className="relative">
-                        {COMMERCIAL_STAGES.map((s, i) => {
-                          const isCurrent = i === current;
-                          const passed = i < current && entry.stage !== 'perdido';
-                          return (
-                            <li key={s.key}>
-                              <button
-                                type="button"
-                                disabled={isCurrent || stage.pending}
-                                onClick={() => move(s.key)}
-                                data-tip={isCurrent ? undefined : `Mover para ${s.label}`}
-                                data-tip-side="left"
-                                className={`flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] outline-none ${isCurrent ? 'bg-white/[0.06] font-medium text-foreground' : 'cursor-pointer text-muted-foreground hover:bg-white/[0.04] hover:text-foreground'}`}
-                              >
-                                <span className={`grid size-4 shrink-0 place-items-center rounded-full border ${isCurrent ? 'border-foreground bg-foreground text-background' : passed ? 'border-neutral-500 text-neutral-400' : 'border-neutral-700'}`}>
-                                  {(isCurrent || passed) && <Check className="size-2.5" strokeWidth={3} />}
-                                </span>
-                                <span className="flex-1 truncate">{s.label}</span>
-                                {isCurrent && <span className="text-[11px] text-muted-foreground">atual</span>}
-                              </button>
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    </div>
-                  )}
                 </div>
                 <div ref={sideRef} className="w-1/2 p-1.5" aria-hidden={!panel} inert={!panel}>{side}</div>
               </div>
