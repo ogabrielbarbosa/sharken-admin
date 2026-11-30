@@ -4,7 +4,7 @@ import {
   cadenceDay, groupByPhase, nextStep, REPLY_CHANNELS, stepDueAt, stepLabel, STRATEGY_CHANNELS,
   type Strategy, type StrategyMark, type StrategyRun, type StrategyStep,
 } from '@lps/domain';
-import { Check, ChevronDown, Circle, Loader2, Route, X } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Route, Undo2, X } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition } from 'react';
 import {
@@ -56,7 +56,8 @@ export function StrategyPanel({ leadId, leadName, strategies, active, past, memb
   const { pending, error, go } = useAction();
   const [choice, setChoice] = useState(strategies[0]?.id ?? '');
   const [switching, setSwitching] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<string | null>('auto');
+  const [openPhases, setOpenPhases] = useState<Set<string>>(new Set());
   const now = new Date();
 
   const picker = (label: string) => (
@@ -87,121 +88,144 @@ export function StrategyPanel({ leadId, leadName, strategies, active, past, memb
   const { run, strategy, steps, marks } = active;
   const markOf = new Map(marks.map((m) => [m.step_id, m]));
   const next = nextStep(steps, marks.map((m) => m.step_id), run.current_step_id);
-  const current = steps.find((s) => s.id === run.current_step_id);
   const replyStep = steps.find((s) => s.id === run.reply_step_id);
   const day = cadenceDay(run.started_at, now);
-  const nextDue = next ? dueText(stepDueAt(run.started_at, next), now) : null;
-  const toggle = (s: StrategyStep) => go(() => markStepAction(leadId, s.id, !markOf.has(s.id)));
+  // `auto`: o próximo step fica aberto (e passa para o seguinte quando é marcado). Clicar escolhe outro ou fecha.
+  const openId = open === 'auto' ? next?.id ?? null : open;
+  const phases = groupByPhase(steps);
+  const toggle = (s: StrategyStep) => go(async () => {
+    const r = await markStepAction(leadId, s.id, !markOf.has(s.id));
+    if (r.ok) setOpen('auto');
+    return r;
+  });
 
   return (
-    <Card className="space-y-4 p-5">
-      <div className="flex items-start justify-between gap-2">
+    <Card className="overflow-hidden">
+      <div className="flex items-start justify-between gap-2 px-4 pt-4">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 font-medium"><Route className="size-4 shrink-0 text-muted-foreground" /><span className="truncate">{strategy.name}</span></h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">D{day} · entrou em {formatDate(run.started_at)}{current ? ` · último: ${stepLabel(current)}` : ''}</p>
+          <h2 className="truncate text-sm font-medium">{strategy.name}</h2>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            D{day} · desde {formatDate(run.started_at)} · {marks.length} de {steps.length} feitos
+          </p>
         </div>
-        <span className="flex shrink-0 gap-1">
+        <span className="flex shrink-0 gap-0.5">
           <Button variant="ghost" className="h-7 px-2 text-xs" disabled={pending} onClick={() => setSwitching((v) => !v)}>Trocar</Button>
           <Button variant="ghost" className="h-7 px-2 text-xs" disabled={pending} onClick={() => go(() => endStrategyAction(leadId))} data-tip="Tira o lead da estratégia; o que foi marcado fica nas métricas">Tirar</Button>
         </span>
       </div>
-      {switching && picker('Trocar')}
+      {switching && <div className="px-4 pt-3">{picker('Trocar')}</div>}
 
-      {next ? (
-        <div className="space-y-2 rounded-lg border border-brand-bright/40 bg-brand-muted/30 p-3">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <p className="text-xs text-muted-foreground">Próximo{next.phase ? ` · ${next.phase}` : ''}</p>
-              <p className="text-sm font-medium">{stepLabel(next)} <span className="font-normal text-muted-foreground">· {STRATEGY_CHANNELS[next.channel]}</span></p>
-              {nextDue && <p className={`text-xs ${nextDue.late ? 'text-warning' : 'text-muted-foreground'}`}>{nextDue.text}</p>}
-            </div>
-            <Button className="h-8 shrink-0" disabled={pending} onClick={() => toggle(next)}>{pending ? <Loader2 className="animate-spin" /> : <Check />}Feito</Button>
-          </div>
-          {next.body && <p className="whitespace-pre-wrap rounded-md bg-black/20 p-2.5 text-sm leading-relaxed">{fill(next.body, leadName)}</p>}
-          {next.tip && <p className="text-xs text-muted-foreground">{next.tip}</p>}
-          {next.body && <CopyButton text={fill(next.body, leadName)} label="Copiar texto" />}
-        </div>
-      ) : <p className="rounded-md bg-success/10 px-3 py-2 text-sm text-success">Todos os steps foram feitos.</p>}
+      <div className="grid grid-cols-2 gap-2 px-4 pt-3">
+        <Select
+          aria-label="Respondeu por"
+          size="sm"
+          value={run.reply_channel ?? ''}
+          disabled={pending}
+          onValueChange={(v) => go(() => setReplyAction(leadId, v || null))}
+          options={[{ value: '', label: 'Não respondeu' }, ...Object.entries(REPLY_CHANNELS).map(([value, label]) => ({ value, label: `Respondeu por ${label}` }))]}
+        />
+        <Select
+          aria-label="Objeção principal"
+          size="sm"
+          value={run.objection ?? ''}
+          disabled={pending}
+          onValueChange={(v) => go(() => setObjectionAction(leadId, v || null))}
+          options={[{ value: '', label: 'Sem objeção' }, ...[...new Set([...strategy.objections, ...(run.objection ? [run.objection] : [])])].map((o) => ({ value: o, label: `Objeção: ${o}` }))]}
+        />
+      </div>
+      {run.replied_at && <p className="px-4 pt-1.5 text-xs text-muted-foreground">Respondeu em {formatDateTime(run.replied_at)}{replyStep ? `, depois de ${stepLabel(replyStep)}` : ''}</p>}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">Respondeu</p>
-          <Select
-            aria-label="Respondeu por"
-            size="sm"
-            value={run.reply_channel ?? ''}
-            disabled={pending}
-            onValueChange={(v) => go(() => setReplyAction(leadId, v || null))}
-            options={[{ value: '', label: 'Ainda não' }, ...Object.entries(REPLY_CHANNELS).map(([value, label]) => ({ value, label: `Por ${label}` }))]}
-          />
-          {run.replied_at && <p className="text-xs text-muted-foreground">{formatDateTime(run.replied_at)}{replyStep ? ` · depois de ${stepLabel(replyStep)}` : ''}</p>}
-        </div>
-        <div className="space-y-1">
-          <p className="text-xs text-muted-foreground">Objeção principal</p>
-          <Select
-            aria-label="Objeção principal"
-            size="sm"
-            value={run.objection ?? ''}
-            disabled={pending}
-            onValueChange={(v) => go(() => setObjectionAction(leadId, v || null))}
-            options={[{ value: '', label: 'Nenhuma' }, ...[...new Set([...strategy.objections, ...(run.objection ? [run.objection] : [])])].map((o) => ({ value: o, label: o }))]}
-          />
-        </div>
+      <div className="mt-3 border-t border-border">
+        {phases.map((p) => {
+          const done = p.steps.filter((s) => markOf.has(s.id)).length;
+          const complete = done === p.steps.length;
+          // Fase concluída fica recolhida, a não ser que seja aberta.
+          const collapsed = complete && !openPhases.has(p.phase);
+          // "Quando" longo (Assistiu · 1-3h) não cabe na coluna: vai embaixo do nome.
+          const wide = p.steps.some((s) => s.when_label.length > 4);
+          return (
+            <section key={p.phase || '—'} className="border-b border-border last:border-b-0">
+              <button
+                type="button"
+                onClick={() => setOpenPhases((prev) => { const n = new Set(prev); if (n.has(p.phase)) n.delete(p.phase); else n.add(p.phase); return n; })}
+                disabled={!complete}
+                className="flex w-full items-center justify-between gap-2 px-4 py-2 text-left text-xs font-medium text-muted-foreground enabled:cursor-pointer enabled:hover:text-foreground"
+              >
+                <span className="truncate">{p.phase || 'Steps'}</span>
+                <span className="flex shrink-0 items-center gap-1 tabular-nums">
+                  {complete && <Check className="size-3 text-success" />}{done}/{p.steps.length}
+                  {complete && <ChevronDown className={`size-3.5 transition-transform ${collapsed ? '' : 'rotate-180'}`} />}
+                </span>
+              </button>
+              {!collapsed && (
+                <ul className="pb-1.5">
+                  {p.steps.map((s) => {
+                    const mark = markOf.get(s.id);
+                    const isOpen = openId === s.id;
+                    const isNext = next?.id === s.id;
+                    const due = !mark ? dueText(stepDueAt(run.started_at, s), now) : null;
+                    const body = fill(s.body, leadName);
+                    return (
+                      <li key={s.id} className={`mx-2 rounded-md ${isOpen ? 'bg-white/[0.04] ring-1 ring-border' : ''}`}>
+                        <div className="flex items-center gap-2 px-2 py-1.5">
+                          <button
+                            type="button"
+                            disabled={pending}
+                            onClick={() => toggle(s)}
+                            aria-label={mark ? `Desmarcar ${s.title}` : `Marcar ${s.title} como feito`}
+                            data-tip={mark ? 'Desmarcar' : 'Marcar como feito'}
+                            className={`grid size-5 shrink-0 cursor-pointer place-items-center rounded-full border transition-colors ${mark ? 'border-success bg-success/20 text-success' : isNext ? 'border-brand-bright text-transparent hover:text-brand-soft' : 'border-border text-transparent hover:border-neutral-400 hover:text-muted-foreground'}`}
+                          >
+                            <Check className="size-3" />
+                          </button>
+                          <button type="button" onClick={() => setOpen(isOpen ? null : s.id)} aria-expanded={isOpen} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left">
+                            {!wide && <span className="w-11 shrink-0 truncate font-mono text-[11px] text-muted-foreground">{s.when_label || '—'}</span>}
+                            <span className="min-w-0 flex-1">
+                              <span className={`block truncate text-sm ${mark ? 'text-muted-foreground line-through decoration-white/20' : ''}`}>{s.title}</span>
+                              {wide && s.when_label && <span className="block truncate text-[11px] text-muted-foreground">{s.when_label}</span>}
+                            </span>
+                            <span className={`shrink-0 text-xs ${due?.late ? 'text-warning' : 'text-muted-foreground'}`}>
+                              {mark
+                                ? `${formatDate(mark.created_at)}${mark.by_id && members[mark.by_id] ? ` · ${members[mark.by_id]}` : ''}`
+                                : isNext && due ? due.text : STRATEGY_CHANNELS[s.channel]}
+                            </span>
+                          </button>
+                        </div>
+                        {isOpen && (
+                          <div className="space-y-2.5 px-2 pb-2.5 pl-9">
+                            <p className="text-xs text-muted-foreground">{STRATEGY_CHANNELS[s.channel]}{due ? ` · ${due.text}` : ''}</p>
+                            {body && <p className="whitespace-pre-wrap rounded-md bg-black/25 p-2.5 text-sm leading-relaxed">{body}</p>}
+                            {s.tip && <p className="text-xs leading-relaxed text-muted-foreground">{s.tip}</p>}
+                            <div className="flex flex-wrap gap-2">
+                              {mark
+                                ? <Button variant="outline" className="h-8" disabled={pending} onClick={() => toggle(s)}><Undo2 />Desmarcar</Button>
+                                : <Button className="h-8" disabled={pending} onClick={() => toggle(s)}>{pending ? <Loader2 className="animate-spin" /> : <Check />}Marcar como feito</Button>}
+                              {body && <CopyButton text={body} label="Copiar texto" />}
+                            </div>
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          );
+        })}
+        {!next && <p className="px-4 py-3 text-sm text-success">Cadência concluída.</p>}
       </div>
 
-      <div className="space-y-3">
-        {groupByPhase(steps).map((p) => (
-          <div key={p.phase || '—'}>
-            {p.phase && <p className="mb-1 text-xs font-medium text-muted-foreground">{p.phase}</p>}
-            <ul className="divide-y divide-border rounded-md border border-border">
-              {p.steps.map((s) => {
-                const mark = markOf.get(s.id);
-                const isOpen = open === s.id;
-                const due = !mark ? dueText(stepDueAt(run.started_at, s), now) : null;
-                return (
-                  <li key={s.id} className={s.id === next?.id ? 'bg-white/[0.03]' : ''}>
-                    <div className="flex items-center gap-2 px-2 py-1.5">
-                      <button
-                        type="button"
-                        disabled={pending}
-                        onClick={() => toggle(s)}
-                        aria-label={mark ? `Desmarcar ${s.title}` : `Marcar ${s.title}`}
-                        data-tip={mark ? 'Desmarcar' : 'Marcar como feito'}
-                        className={`grid size-6 shrink-0 cursor-pointer place-items-center rounded-full border ${mark ? 'border-success bg-success/20 text-success' : 'border-border text-transparent hover:border-neutral-400 hover:text-muted-foreground'}`}
-                      >
-                        {mark ? <Check className="size-3.5" /> : <Circle className="size-2" />}
-                      </button>
-                      <button type="button" onClick={() => setOpen(isOpen ? null : s.id)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left">
-                        <span className="w-12 shrink-0 font-mono text-xs text-muted-foreground">{s.when_label || '—'}</span>
-                        <span className={`min-w-0 flex-1 truncate text-sm ${mark ? 'text-muted-foreground' : ''}`}>{s.title}</span>
-                        <span className="shrink-0 text-xs text-muted-foreground">
-                          {mark ? `${formatDate(mark.created_at)}${mark.by_id && members[mark.by_id] ? ` · ${members[mark.by_id]}` : ''}` : <span className={due?.late ? 'text-warning' : ''}>{STRATEGY_CHANNELS[s.channel]}</span>}
-                        </span>
-                        <ChevronDown className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${isOpen ? 'rotate-180' : ''}`} />
-                      </button>
-                    </div>
-                    {isOpen && (
-                      <div className="space-y-2 px-3 pb-3 pl-10">
-                        {s.body ? <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{fill(s.body, leadName)}</p> : <p className="text-xs text-muted-foreground">Sem texto.</p>}
-                        {s.tip && <p className="text-xs text-muted-foreground">Dica: {s.tip}</p>}
-                        {s.body && <CopyButton text={fill(s.body, leadName)} label="Copiar texto" />}
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        ))}
-      </div>
-
-      {strategy.description && (
-        <details className="text-sm">
-          <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">Sobre a estratégia</summary>
-          <p className="mt-2 whitespace-pre-wrap leading-relaxed text-muted-foreground">{strategy.description}</p>
-        </details>
+      {(strategy.description || error) && (
+        <div className="space-y-2 border-t border-border px-4 py-3">
+          {strategy.description && (
+            <details className="text-sm">
+              <summary className="cursor-pointer text-xs text-muted-foreground hover:text-foreground">Sobre a estratégia</summary>
+              <p className="mt-2 whitespace-pre-wrap leading-relaxed text-muted-foreground">{strategy.description}</p>
+            </details>
+          )}
+          {error && <p role="status" className="flex items-center gap-1.5 text-xs text-warning"><X className="size-3.5" />{error}</p>}
+        </div>
       )}
-      {error && <p role="status" className="flex items-center gap-1.5 text-xs text-warning"><X className="size-3.5" />{error}</p>}
     </Card>
   );
 }

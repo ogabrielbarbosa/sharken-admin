@@ -18,6 +18,7 @@ import { BlockLeadButton, InlineEdit, LeadBatchField, LinkSquare } from '@/compo
 import { InstagramCard } from '@/components/leads/instagram-card';
 import { NoteField } from '@/components/leads/note-field';
 import { StrategyPanel } from '@/components/leads/strategy-panel';
+import { DossierTabs } from '@/components/leads/dossier-tabs';
 import { InstagramIcon, instagramUrl, mapsUrl, siteUrl, withProtocol } from '@/components/leads/lead-links';
 import { Badge, Button, Card, LinkButton } from '@/components/ui';
 import { AutoRefresh } from '@/components/ui/auto-refresh';
@@ -407,16 +408,15 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
         <div className="relative space-y-4">
           {drawerHeader}
           {notices}
-          {strategy}
-          {stats}
-          {nextAction}
-          {material}
-          {instagram}
-          {data}
-          {comment}
-          {analysis}
-          {activities}
-          {enrichment}
+          <DossierTabs
+            tabs={[
+              { key: 'estrategia', label: 'Estratégia', content: <>{strategy}{nextAction}{material}</> },
+              { key: 'atividades', label: 'Atividades', badge: timeline.length || null, content: activities },
+              { key: 'analise', label: 'Análise', content: <>{stats}{analysis}</> },
+              { key: 'instagram', label: 'Instagram', badge: media.length || null, content: instagram },
+              { key: 'dados', label: 'Dados', content: <>{data}{enrichment}{comment}</> },
+            ]}
+          />
         </div>
       ) : (
         <main className="space-y-4 p-4 lg:p-6">
