@@ -243,10 +243,12 @@ export async function LeadDossier({ id, here, variant, acao, responder, aviso, c
 
   const activities = (
     <Card className="p-5">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="font-medium">Atividades</h2>
-        {!mailbox && <Link href="/painel/configuracoes?aba=email" className="text-xs text-muted-foreground hover:text-foreground">Conectar email para ver os emails aqui</Link>}
-      </div>
+      {(!drawer || !mailbox) && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          {!drawer && <h2 className="font-medium">Atividades</h2>}
+          {!mailbox && <Link href="/painel/configuracoes?aba=email" className="text-xs text-muted-foreground hover:text-foreground">Conectar email para ver os emails aqui</Link>}
+        </div>
+      )}
       <LeadTimeline items={timeline} leadId={id} here={here} />
     </Card>
   );

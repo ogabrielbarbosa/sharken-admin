@@ -22,7 +22,20 @@ const FILTERS: { key: Filter; label: string }[] = [
   { key: 'tudo', label: 'Tudo' }, { key: 'whatsapp', label: 'WhatsApp' }, { key: 'email', label: 'Email' }, { key: 'call', label: 'Ligações' }, { key: 'event', label: 'Sistema' },
 ];
 
-const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'America/Sao_Paulo' });
+const TZ = 'America/Sao_Paulo';
+const when = (iso: string) => new Date(iso).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: TZ });
+const hour = (iso: string) => new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', timeZone: TZ });
+const dayKey = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: TZ });
+
+/** "Hoje", "Ontem" ou "18 de nov." (com o ano quando não é o atual). */
+function dayLabel(iso: string, now: Date): string {
+  const d = new Date(iso);
+  const key = dayKey(d);
+  if (key === dayKey(now)) return 'Hoje';
+  if (key === dayKey(new Date(now.getTime() - 86_400_000))) return 'Ontem';
+  const sameYear = key.slice(0, 4) === dayKey(now).slice(0, 4);
+  return d.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }), timeZone: TZ });
+}
 
 const EMAIL_STATUS: Record<string, { label: string; tone: 'neutral' | 'success' | 'danger' | 'warning' | 'brand' }> = {
   enviando: { label: 'Enviando', tone: 'neutral' },
@@ -33,11 +46,11 @@ const EMAIL_STATUS: Record<string, { label: string; tone: 'neutral' | 'success' 
 };
 
 function Icon({ item }: { item: TimelineItem }) {
-  const base = 'grid size-7 shrink-0 place-items-center rounded-full border [&_svg]:size-3.5';
-  if (item.kind === 'whatsapp') return <span className={cx(base, 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400')}><WhatsAppIcon /></span>;
-  if (item.kind === 'email') return <span className={cx(base, 'border-sky-500/30 bg-sky-500/10 text-sky-400')}><Mail /></span>;
-  if (item.kind === 'call') return <span className={cx(base, 'border-violet-500/30 bg-violet-500/10 text-violet-400')}><Phone /></span>;
-  return <span className={cx(base, 'border-border bg-white/[0.03] text-muted-foreground')}><History /></span>;
+  const base = 'relative z-10 grid size-6 shrink-0 place-items-center rounded-full border bg-card [&_svg]:size-3';
+  if (item.kind === 'whatsapp') return <span className={cx(base, 'border-emerald-500/30 text-emerald-400')}><WhatsAppIcon /></span>;
+  if (item.kind === 'email') return <span className={cx(base, 'border-sky-500/30 text-sky-400')}><Mail /></span>;
+  if (item.kind === 'call') return <span className={cx(base, 'border-violet-500/30 text-violet-400')}><Phone /></span>;
+  return <span className={cx(base, 'border-border text-muted-foreground')}><History /></span>;
 }
 
 const Direction = ({ d }: { d: 'entrada' | 'saida' }) =>
@@ -45,16 +58,18 @@ const Direction = ({ d }: { d: 'entrada' | 'saida' }) =>
     ? <span className="inline-flex items-center gap-0.5 text-xs text-brand-soft"><ArrowDownLeft className="size-3" />Recebido</span>
     : <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground"><ArrowUpRight className="size-3" />Enviado</span>;
 
+/** Um item: ícone na linha do tempo, o conteúdo na altura dele e a hora à direita; autor e detalhes embaixo, só se houver. */
 function Row({ item, children, meta }: { item: TimelineItem; children: ReactNode; meta?: ReactNode }) {
   return (
-    <li className="flex gap-3">
+    <li className="group/row relative flex gap-3 pb-4">
+      <span aria-hidden className="absolute top-6 bottom-0 left-3 w-px -translate-x-1/2 bg-border group-last/row:hidden" />
       <Icon item={item} />
-      <div className="min-w-0 flex-1 pb-1">
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">{meta}</div>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{when(item.at)}</span>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 flex-1 text-sm leading-5 [overflow-wrap:anywhere]">{children}</div>
+          <span className="shrink-0 pt-px text-xs leading-5 text-muted-foreground tabular-nums" data-tip={when(item.at)}>{hour(item.at)}</span>
         </div>
-        <div className="mt-1 text-sm [overflow-wrap:anywhere]">{children}</div>
+        {meta && <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">{meta}</div>}
       </div>
     </li>
   );
@@ -106,6 +121,18 @@ function EmailItem({ item, here }: { item: Extract<TimelineItem, { kind: 'email'
   );
 }
 
+function groupByDay(items: TimelineItem[]): { label: string; items: TimelineItem[] }[] {
+  const now = new Date();
+  const out: { label: string; items: TimelineItem[] }[] = [];
+  for (const it of items) {
+    const label = dayLabel(it.at, now);
+    const last = out[out.length - 1];
+    if (last?.label === label) last.items.push(it);
+    else out.push({ label, items: [it] });
+  }
+  return out;
+}
+
 /** Tudo o que aconteceu com o lead, de todos os canais, do mais novo ao mais antigo. */
 /** `here`: a página onde a linha do tempo está (ficha ou drawer da Pipeline), base do Responder. */
 export function LeadTimeline({ items, leadId, here = `/painel/leads/${leadId}` }: { items: TimelineItem[]; leadId: string; here?: string }) {
@@ -115,7 +142,7 @@ export function LeadTimeline({ items, leadId, here = `/painel/leads/${leadId}` }
   const count = (k: Filter) => (k === 'tudo' ? items.length : items.filter((i) => i.kind === k).length);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Canal">
+      <div className="inline-flex flex-wrap gap-0.5 rounded-lg border border-border bg-white/[0.02] p-0.5" role="tablist" aria-label="Canal">
         {FILTERS.map((f) => (
           <button
             key={f.key}
@@ -123,15 +150,19 @@ export function LeadTimeline({ items, leadId, here = `/painel/leads/${leadId}` }
             role="tab"
             aria-selected={filter === f.key}
             onClick={() => { setFilter(f.key); setLimit(40); }}
-            className={cx('h-7 rounded-full border px-3 text-xs transition-colors', filter === f.key ? 'border-brand-border bg-brand-muted text-brand-light' : 'border-border text-muted-foreground hover:text-foreground')}
+            className={cx('h-7 cursor-pointer rounded-md px-2.5 text-xs transition-colors', filter === f.key ? 'bg-white/10 font-medium text-foreground' : 'text-muted-foreground hover:text-foreground')}
           >
             {f.label} <span className="tabular-nums opacity-70">{count(f.key)}</span>
           </button>
         ))}
       </div>
       {shown.length === 0 ? <p className="text-sm text-muted-foreground">Nada por aqui ainda.</p> : (
-        <ol className="space-y-4">
-          {shown.slice(0, limit).map((item) => {
+        <div className="space-y-1">
+          {groupByDay(shown.slice(0, limit)).map((g) => (
+            <section key={g.label}>
+              <h3 className="sticky top-0 z-20 mb-2 bg-card py-1 text-xs font-medium text-muted-foreground">{g.label}</h3>
+              <ol>
+                {g.items.map((item) => {
             if (item.kind === 'email') return <EmailItem key={`e-${item.id}`} item={item} here={here} />;
             if (item.kind === 'whatsapp') {
               return (
@@ -148,9 +179,12 @@ export function LeadTimeline({ items, leadId, here = `/painel/leads/${leadId}` }
                 </Row>
               );
             }
-            return <Row key={`v-${item.id}`} item={item} meta={item.by ? <span>{item.by}</span> : undefined}><span className="text-muted-foreground">{item.text}</span></Row>;
-          })}
-        </ol>
+            return <Row key={`v-${item.id}`} item={item} meta={item.by ? <span>{item.by}</span> : undefined}><span className="text-foreground/80">{item.text}</span></Row>;
+                })}
+              </ol>
+            </section>
+          ))}
+        </div>
       )}
       {shown.length > limit && <Button variant="ghost" className="w-full" onClick={() => setLimit(limit + 40)}>Mostrar mais ({shown.length - limit})</Button>}
     </div>
