@@ -27,7 +27,7 @@ function entry(stage: CommercialStage, extra: Partial<Lead> = {}): BoardEntry {
 
 const stages: CommercialStage[] = ['novo_lead', 'tentando_contato', 'em_conversa', 'qualificado', 'material_enviado', 'negociacao', 'ganho', 'perdido'];
 const entries = stages.map((s) => entry(s, s === 'qualificado' ? { page_url: 'https://x.com' } : {}));
-const props = { entries, origins: { 'l-novo_lead': 'Dentistas em Taubaté' }, contacts: { 'l-em_conversa': [{ id: 'c1', status: 'em_conversa' as const, chat_state: 'aberto' as const }] }, opened: { 'l-material_enviado': [] }, filters: { origem: 'b1' }, members: [], now: '2026-11-29T12:00:00Z' };
+const props = { entries, origins: { 'l-novo_lead': 'Dentistas em Taubaté' }, contacts: { 'l-em_conversa': [{ id: 'c1', status: 'em_conversa' as const, chat_state: 'aberto' as const }] }, opened: { 'l-material_enviado': [] }, strategies: {}, filters: { origem: 'b1' }, members: [], now: '2026-11-29T12:00:00Z' };
 const column = (label: string) => screen.getByRole('region', { name: label });
 
 describe('CommercialBoard', () => {
