@@ -4,13 +4,14 @@ import { Topbar } from '@/components/layout/topbar';
 import { CommercialBoard } from '@/components/pipeline/commercial-board';
 import { LeadChatsModal } from '@/components/pipeline/lead-chats-modal';
 import { LinkModal } from '@/components/pipeline/link-modal';
-import { Select } from '@/components/ui';
+import { LeadDossier } from '@/components/leads/lead-dossier';
+import { Drawer, Select } from '@/components/ui';
 import { authedDb, getSession } from '@/lib/auth';
 import { batchLabel } from '@/lib/batch-context';
 import { materialOpened, pipelineHref, type MaterialLinkRow, type PipelineFilters } from '@/lib/commercial-board';
 import { listMembers } from '@/lib/members';
 
-type Params = { origem?: string; responsavel?: string; lead?: string; material?: string; aviso?: string };
+type Params = { origem?: string; responsavel?: string; lead?: string; material?: string; conversas?: string; acao?: string; responder?: string; aviso?: string };
 
 /** Avisos que voltam pela URL depois que o modal fecha. Só textos conhecidos aparecem. */
 const NOTICES = [OTHER_LEAD_CONTACT, STALE];
@@ -60,13 +61,31 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
   const cardContacts = Object.fromEntries(Object.entries(contacts).map(([id, list]) => [id, list.map((c) => ({ id: c.id, status: c.status, chat_state: c.chat_state }))]));
   const now = new Date().toISOString();
 
-  // Lead aberto em `?lead=`: a lista de conversas, ou o campo do material (`&material=`) em Qualificado.
+  // Lead aberto em `?lead=`: o drawer com a ficha; `&material=` abre o campo do link (Qualificado) e `&conversas=1` a lista de conversas.
   const open = query.lead ? entries.find((e) => e.lead_id === query.lead) : undefined;
   const closeHref = pipelineHref(filters);
   const kind = query.material === 'pagina' || query.material === 'video' ? query.material : null;
   let modal: React.ReactNode = null;
   if (open && kind) modal = <LinkModal key={`${open.lead_id}-${kind}`} kind={kind} lead={open.lead} closeHref={closeHref} />;
-  else if (open) modal = <LeadChatsModal key={open.lead_id} lead={open.lead} contacts={contacts[open.lead_id] ?? []} closeHref={closeHref} now={now} openConversation />;
+  else if (open) {
+    const here = pipelineHref(filters, { lead: open.lead_id });
+    const leadContacts = contacts[open.lead_id] ?? [];
+    modal = query.conversas
+      ? <LeadChatsModal key={open.lead_id} lead={open.lead} contacts={leadContacts} closeHref={here} now={now} openConversation />
+      : (
+        <Drawer key={open.lead_id} closeHref={closeHref} wide="xl">
+          <LeadDossier
+            id={open.lead_id}
+            here={here}
+            variant="drawer"
+            acao={query.acao}
+            responder={query.responder}
+            // Um número só: o botão vai direto ao CRM. Vários (ou nenhum, para adicionar): a lista de conversas.
+            conversationsHref={leadContacts.length === 1 ? undefined : pipelineHref(filters, { lead: open.lead_id, conversas: true })}
+          />
+        </Drawer>
+      );
+  }
   // Lead de um link compartilhado que não está (mais) no quadro filtrado. Os outros casos chegam por `aviso`.
   const notice = query.aviso && NOTICES.includes(query.aviso) ? query.aviso : query.lead && !open ? STALE : null;
 

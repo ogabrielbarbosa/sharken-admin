@@ -58,6 +58,7 @@ export function EmailComposer({ lead, closeHref, from, signer, sentToday, replyT
         }}
       >
         <input type="hidden" name="leadId" value={lead.id} />
+        <input type="hidden" name="back" value={closeHref} />
         <input type="hidden" name="materialLinkIds" value={material.join(',')} />
         {replyTo && <input type="hidden" name="replyTo" value={replyTo.id} />}
         {replyTo && (

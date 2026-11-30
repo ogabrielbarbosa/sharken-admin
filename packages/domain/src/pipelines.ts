@@ -78,6 +78,12 @@ export function isQualifiedOrLater(stage: CommercialStage | null | undefined): b
   return !!stage && QUALIFIED_OR_LATER.includes(stage);
 }
 
+/** Etapa seguinte no quadro (o botão Avançar). Ganho e Perdido não avançam; Negociação vai para Ganho. */
+export function nextCommercialStage(stage: CommercialStage): CommercialStage | null {
+  if (stage === 'ganho' || stage === 'perdido') return null;
+  return COMMERCIAL_STAGES[COMMERCIAL_STAGES.findIndex((s) => s.key === stage) + 1]?.key ?? null;
+}
+
 export function canMoveManually(from: CommercialStage, to: CommercialStage): boolean {
   return from !== to;
 }

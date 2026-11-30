@@ -60,12 +60,12 @@ describe('ensureEntry', () => {
 });
 
 describe('moveEntry', () => {
-  it('em qualificado põe o instagram_media na fila', async () => {
+  it('em qualificado não lê o Instagram sozinho (só pelo botão da ficha)', async () => {
     const id = await mkEntry('em_conversa');
     const entry = await moveEntry(db, id, 'qualificado', { by: owner, automatico: false });
     expect(entry.stage).toBe('qualificado');
     const jobs = (await pg.query(`select 1 from jobs where type = 'instagram_media' and payload->>'lead_id' = $1`, [id])).rows;
-    expect(jobs).toHaveLength(1);
+    expect(jobs).toHaveLength(0);
     expect(await stageEvents(id)).toEqual([{ pipeline: 'comercial', from: 'em_conversa', to: 'qualificado', by: owner, automatico: false }]);
   });
 

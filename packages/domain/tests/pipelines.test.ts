@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { canDiscard, canMoveManually, isQualifiedOrLater, legacyStage, stageAfter } from '../src/pipelines';
+import { canDiscard, canMoveManually, isQualifiedOrLater, legacyStage, nextCommercialStage, stageAfter } from '../src/pipelines';
 
 describe('pipelines', () => {
+  it('nextCommercialStage segue a ordem do quadro e para em Ganho e Perdido', () => {
+    expect(nextCommercialStage('novo_lead')).toBe('tentando_contato');
+    expect(nextCommercialStage('qualificado')).toBe('material_enviado');
+    expect(nextCommercialStage('negociacao')).toBe('ganho');
+    expect(nextCommercialStage('ganho')).toBeNull();
+    expect(nextCommercialStage('perdido')).toBeNull();
+  });
+
   it('primeiro envio só avança de novo_lead', () => {
     expect(stageAfter('novo_lead', 'primeiro_envio')).toBe('tentando_contato');
     expect(stageAfter('em_conversa', 'primeiro_envio')).toBeNull();

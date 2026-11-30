@@ -108,11 +108,12 @@ O worker lê Entrada e Enviados a cada 2 minutos (na primeira vez, os últimos 3
 
 ## Imagens do Instagram (Cloudflare R2)
 
-Quando um lead vira Qualificado, `moveLead` coloca na fila o job `instagram_media`. O worker busca o perfil no
+O job `instagram_media` só entra na fila pelo botão "Analisar Instagram" (ficha do lead ou drawer da Pipeline), em
+qualquer etapa; nenhuma mudança de etapa o dispara. O worker busca o perfil no
 Apify de novo (os links de imagem do Instagram expiram em poucos dias), baixa a foto de perfil em HD e as imagens
 dos últimos 12 posts (carrossel inteiro, capa do vídeo) e salva no bucket R2 `sharken-media`, em
 `leads/<lead>/instagram/`. Os links públicos ficam em `leads.instagram_media` e aparecem no Qualificado e no briefing.
-Lead sem Instagram ou que já tem imagens é pulado. Sem as variáveis `R2_*`, o job espera e tenta de novo a cada hora.
+Lead sem Instagram é pulado; o botão lê de novo mesmo quem já tem imagens. Sem as variáveis `R2_*`, o job espera e tenta de novo a cada hora.
 
 ## Webhooks dos serviços
 

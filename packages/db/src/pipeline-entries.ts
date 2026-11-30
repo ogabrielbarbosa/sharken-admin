@@ -1,7 +1,6 @@
 import { BLOCK_REASON, DISCARD_REASON, OPT_OUT_LOST_REASON, stageAfter, type AutoTrigger, type CommercialStage, type ContactStatus, type Lead, type LeadStage, type PipelineEntry, type PipelineKey } from '@lps/domain';
 import type { Db } from './client';
 import { fetchAll } from './fetch-all';
-import { enqueueJob, INSTAGRAM_MEDIA_JOB } from './jobs';
 import { workspaceOf } from './scope';
 
 // Não importa de leads.ts: leads.ts (moveLead) chama este arquivo.
@@ -102,7 +101,7 @@ async function reopenContacts(db: Db, leadId: string, stage: CommercialStage, by
 
 const CLOSED: CommercialStage[] = ['ganho', 'perdido'];
 
-/** Muda a etapa e registra. Qualificado põe na fila as imagens do Instagram; Ganho e Perdido levam os contatos junto, e a saída manual deles os traz de volta. */
+/** Muda a etapa e registra (o Instagram só é lido pelo botão da ficha). Ganho e Perdido levam os contatos junto, e a saída manual deles os traz de volta. */
 export async function moveEntry(db: Db, leadId: string, to: CommercialStage, opts: { by: string | null; automatico: boolean; lostReason?: string | null }): Promise<PipelineEntry> {
   const entry = await requireEntry(db, leadId);
   if (entry.stage === to) return entry;
@@ -113,8 +112,6 @@ export async function moveEntry(db: Db, leadId: string, to: CommercialStage, opt
   const moved = ((data as PipelineEntry[] | null) ?? [])[0];
   if (!moved) return requireEntry(db, leadId);
   if (!opts.automatico && CLOSED.includes(entry.stage)) await reopenContacts(db, leadId, entry.stage, opts.by);
-  // Qualificado: o worker salva no R2 a foto de perfil e os posts do Instagram (pula quem não tem ou já salvou).
-  if (to === 'qualificado') await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: leadId }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${leadId}` });
   const contatos = CLOSED.includes(to) ? await syncContacts(db, leadId, to === 'ganho' ? 'fechado' : 'perdido', opts.by) : undefined;
   await logStage(db, leadId, { from: entry.stage, to, by: opts.by, automatico: opts.automatico, ...(contatos ? { contatos } : {}) });
   return moved;

@@ -47,11 +47,13 @@ export function materialOpened(links: MaterialLinkRow[]): Record<string, Materia
 export type PipelineFilters = { origem?: string; responsavel?: string };
 
 /** Endereço do quadro com os filtros e, opcionalmente, o lead aberto (e qual material colar). */
-export function pipelineHref(filters: PipelineFilters, open: { lead?: string; material?: 'pagina' | 'video' } = {}): string {
+/** `lead`: o drawer com a ficha; com `material`, o campo do link; com `conversas`, a lista de conversas do lead. */
+export function pipelineHref(filters: PipelineFilters, open: { lead?: string; material?: 'pagina' | 'video'; conversas?: boolean } = {}): string {
   const p = new URLSearchParams();
   if (filters.origem) p.set('origem', filters.origem);
   if (filters.responsavel) p.set('responsavel', filters.responsavel);
   if (open.lead) p.set('lead', open.lead);
   if (open.lead && open.material) p.set('material', open.material);
+  if (open.lead && open.conversas) p.set('conversas', '1');
   return p.size ? `/painel/pipeline?${p}` : '/painel/pipeline';
 }

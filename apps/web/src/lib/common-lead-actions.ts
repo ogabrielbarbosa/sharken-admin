@@ -31,7 +31,7 @@ export async function saveNotesAction(leadId: string, patch: { comment?: string;
   const { user } = await getSession();
   if (patch.comment !== undefined) await saveLeadNote(db, leadId, 'comment', patch.comment, user.id);
   if (patch.reason !== undefined) await saveLeadNote(db, leadId, 'reason', patch.reason, user.id);
-  revalidatePath(`/painel/leads/${leadId}`);
+  revalidatePath('/painel', 'layout');
 }
 
 /** Lê o perfil do Instagram no Apify (gasta crédito do workspace): imagens, último post e contatos que faltavam. */
@@ -43,7 +43,7 @@ export async function analyzeInstagramAction(leadId: string): Promise<{ error?: 
   if (!buildInstagramInput([lead.instagram_url]).usernames.length) return { error: 'O link do Instagram não é de um perfil.' };
   if (!(await workspaceHasApify(workspace.id))) return { error: APIFY_NOT_CONNECTED };
   await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: leadId, refresh: '1' }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${leadId}` });
-  revalidatePath(`/painel/leads/${leadId}`);
+  revalidatePath('/painel', 'layout');
   return {};
 }
 

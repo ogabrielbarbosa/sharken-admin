@@ -4,7 +4,6 @@ import { COMMERCIAL_STAGES, OPT_OUT_LOST_REASON, type CommercialStage } from '@l
 import { useState } from 'react';
 import { moveEntryAction, setEntryResponsibleAction } from '@/app/painel/pipeline/actions';
 import { groupEntries, pipelineHref, type BoardEntry, type MaterialOpened, type PipelineFilters } from '@/lib/commercial-board';
-import { crmHref } from '@/lib/crm';
 import type { Member } from '@/lib/members';
 import { Column } from './column';
 import { EntryCard, ResponsibleContext, type CardContact } from './lead-card';
@@ -64,12 +63,6 @@ export function CommercialBoard({ entries, origins, contacts, opened, filters, o
     };
   };
 
-  const hrefOf = (entry: BoardEntry) => {
-    // Um contato só: abre a conversa direto. Vários (ou nenhum): a lista de conversas do lead.
-    const list = contacts[entry.lead_id] ?? [];
-    return list.length === 1 ? crmHref(list[0].chat_state ?? 'aberto', { contato: list[0].id }) : pipelineHref(filters, { lead: entry.lead_id });
-  };
-
   return (
     <ResponsibleContext.Provider value={{ members, pending, assign: (leadId, userId) => run(() => setEntryResponsibleAction(leadId, userId)) }}>
       <div role="tablist" aria-label="Etapas" className="mb-3 flex gap-1 overflow-x-auto md:hidden">
@@ -113,7 +106,7 @@ export function CommercialBoard({ entries, origins, contacts, opened, filters, o
                   entry={entry}
                   lead={entry.lead}
                   origin={origins[entry.lead_id] ?? 'Manual'}
-                  href={hrefOf(entry)}
+                  href={pipelineHref(filters, { lead: entry.lead_id })}
                   active={entry.lead_id === openId}
                   contactsCount={contacts[entry.lead_id]?.length ?? 0}
                   now={at}

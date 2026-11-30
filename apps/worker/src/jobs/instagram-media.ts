@@ -42,7 +42,7 @@ async function updateFromProfile(db: Db, lead: Lead, profile: InstagramProfileDa
   await logEvent(db, lead.id, 'instagram_atualizado');
 }
 
-/** Lead virou Qualificado: salva no R2 a foto de perfil e as imagens dos últimos posts do Instagram. */
+/** Botão Analisar Instagram (ficha ou drawer da Pipeline): salva no R2 a foto de perfil e as imagens dos últimos posts do Instagram. */
 export const instagramMediaJob: Handler = async (db, job) => {
   const lead = await getLead(db, job.payload.lead_id);
   // `refresh`: pedido na ficha do lead, lê o perfil de novo mesmo com imagens salvas.

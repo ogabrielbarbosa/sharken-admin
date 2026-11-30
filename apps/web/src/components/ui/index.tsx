@@ -21,12 +21,12 @@ export function Button({ variant = 'primary', className, ...props }: ButtonHTMLA
   return <button type="button" {...props} className={cx(buttonBase, variants[variant], className)} />;
 }
 
-export function LinkButton({ href, variant = 'primary', className, children, external }: {
-  href: string; variant?: Variant; className?: string; children: ReactNode; external?: boolean;
+export function LinkButton({ href, variant = 'primary', className, children, external, scroll }: {
+  href: string; variant?: Variant; className?: string; children: ReactNode; external?: boolean; scroll?: boolean;
 }) {
   const classes = cx(buttonBase, variants[variant], className);
   if (external) return <a href={href} target="_blank" rel="noreferrer" className={classes}>{children}</a>;
-  return <Link href={href} className={classes}>{children}</Link>;
+  return <Link href={href} scroll={scroll} className={classes}>{children}</Link>;
 }
 
 export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -122,18 +122,22 @@ export function EmptyState({ icon, title, description, actions }: { icon?: React
   );
 }
 
-export function Drawer({ title, subtitle, closeHref, children, wide }: { title: string; subtitle?: string; closeHref: string; children: ReactNode; wide?: boolean }) {
+/** `wide`: true = max-w-xl; "xl" = largo para uma ficha. Sem `title`, o conteúdo traz o próprio cabeçalho e o X fica no canto. */
+export function Drawer({ title, subtitle, closeHref, children, wide }: { title?: string; subtitle?: string; closeHref: string; children: ReactNode; wide?: boolean | 'xl' }) {
+  const close = <Link href={closeHref} scroll={false} aria-label="Fechar" className="grid size-8 shrink-0 place-items-center rounded-md text-muted-foreground transition-[color,background-color,rotate] duration-200 hover:rotate-90 hover:bg-white/5 hover:text-foreground"><X className="size-4" /></Link>;
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <Link href={closeHref} scroll={false} aria-label="Fechar" className="absolute inset-0 animate-overlay-in bg-black/60 backdrop-blur-[2px]" />
-      <aside className={cx('relative flex h-full w-full animate-drawer-in flex-col overflow-x-hidden overflow-y-auto border-l border-border bg-card p-6 shadow-overlay', wide ? 'max-w-xl' : 'max-w-md')}>
-        <div className="relative mb-6 flex items-start justify-between gap-4">
-          <div>
-            <h2 className="text-lg font-semibold">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
+      <aside className={cx('relative flex h-full w-full animate-drawer-in flex-col overflow-x-hidden overflow-y-auto border-l border-border bg-card p-6 shadow-overlay', wide === 'xl' ? 'max-w-3xl' : wide ? 'max-w-xl' : 'max-w-md')}>
+        {title ? (
+          <div className="relative mb-6 flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold">{title}</h2>
+              {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
+            </div>
+            {close}
           </div>
-          <Link href={closeHref} scroll={false} aria-label="Fechar" className="grid size-8 place-items-center rounded-md text-muted-foreground transition-[color,background-color,rotate] duration-200 hover:rotate-90 hover:bg-white/5 hover:text-foreground"><X className="size-4" /></Link>
-        </div>
+        ) : <div className="absolute right-4 top-4 z-10">{close}</div>}
         <div className="relative flex flex-1 flex-col">{children}</div>
       </aside>
     </div>

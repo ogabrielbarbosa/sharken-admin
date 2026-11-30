@@ -12,6 +12,12 @@ import { materialIdsIn } from '@/lib/crm';
 
 const text = (f: FormData, k: string) => String(f.get(k) ?? '').trim();
 const leadHref = (id: string) => `/painel/leads/${id}`;
+/** Para onde voltar depois de salvar: a ficha, ou o drawer da Pipeline de onde o formulário foi aberto. */
+const backTo = (form: FormData, id: string) => {
+  const back = text(form, 'back');
+  return back.startsWith('/painel/') && !back.startsWith('//') ? back : leadHref(id);
+};
+const refreshAll = () => revalidatePath('/painel', 'layout');
 
 /** "nao" | "1" | "3" | "7" (dias, às 9h) | "data" (campo quando). Null: sem retorno. */
 function nextActionFrom(form: FormData): Date | null | 'invalida' {
@@ -58,7 +64,7 @@ export async function sendEmailAction(form: FormData): Promise<{ error?: string 
     lead, to: text(form, 'to'), subject, body, track: form.get('track') === 'on', replyTo, by: user.id,
   });
   if (out.error) {
-    revalidatePath(leadHref(lead.id));
+    refreshAll();
     return { error: out.error };
   }
   // Material no email: grava o envio nos links que seguem no texto e move para Material enviado. O email já saiu.
@@ -71,8 +77,8 @@ export async function sendEmailAction(form: FormData): Promise<{ error?: string 
     }
   }
   if (next) await setNextAction(db, lead.id, next, text(form, 'retorno_nota') || 'Follow-up do email', user.id);
-  revalidatePath(leadHref(lead.id));
-  redirect(leadHref(lead.id));
+  refreshAll();
+  redirect(backTo(form, lead.id));
 }
 
 /**
@@ -111,8 +117,8 @@ export async function logCallAction(form: FormData): Promise<{ error?: string }>
   if (outcome === 'pediu_para_parar') await optOut(db, lead, 'ligacao_pediu_para_parar', user.id);
   else if (next) await setNextAction(db, lead.id, next, text(form, 'retorno_nota') || null, user.id);
   else if (lead.next_action_at && form.get('concluir') === 'on') await setNextAction(db, lead.id, null, null, user.id);
-  revalidatePath(leadHref(lead.id));
-  redirect(leadHref(lead.id));
+  refreshAll();
+  redirect(backTo(form, lead.id));
 }
 
 export async function setNextActionAction(form: FormData): Promise<{ error?: string }> {
@@ -123,8 +129,8 @@ export async function setNextActionAction(form: FormData): Promise<{ error?: str
   if (next === 'invalida') return { error: 'Escolha uma data válida.' };
   if (!next) return { error: 'Escolha quando retornar.' };
   await setNextAction(db, leadId, next, text(form, 'retorno_nota') || null, user.id);
-  revalidatePath('/painel', 'layout');
-  redirect(leadHref(leadId));
+  refreshAll();
+  redirect(backTo(form, leadId));
 }
 
 export async function clearNextActionAction(form: FormData) {

@@ -60,7 +60,7 @@ function Row({ item, children, meta }: { item: TimelineItem; children: ReactNode
   );
 }
 
-function EmailItem({ item, leadId }: { item: Extract<TimelineItem, { kind: 'email' }>; leadId: string }) {
+function EmailItem({ item, here }: { item: Extract<TimelineItem, { kind: 'email' }>; here: string }) {
   const [open, setOpen] = useState(false);
   const status = EMAIL_STATUS[item.status]!;
   return (
@@ -99,7 +99,7 @@ function EmailItem({ item, leadId }: { item: Extract<TimelineItem, { kind: 'emai
         <div className="mt-2 space-y-2">
           {/* HTML de fora: num iframe sem scripts, separado do painel. */}
           {item.html ? <iframe title={item.subject ?? 'Email'} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={`<base target="_blank"><style>body{font:14px/1.5 system-ui,sans-serif;color:#e4e4e7;background:transparent;margin:0;word-break:break-word}a{color:#5fb3e0}img{max-width:100%}</style>${item.html}`} className="h-72 w-full rounded-md border border-border bg-white/[0.02]" /> : <p className="whitespace-pre-wrap text-muted-foreground">{item.summary}</p>}
-          {item.canReply && <Link href={`/painel/leads/${leadId}?acao=email&responder=${item.id}`} scroll={false} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs hover:bg-accent"><Reply className="size-3.5" />Responder</Link>}
+          {item.canReply && <Link href={`${here}${here.includes('?') ? '&' : '?'}acao=email&responder=${item.id}`} scroll={false} className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border px-2.5 text-xs hover:bg-accent"><Reply className="size-3.5" />Responder</Link>}
         </div>
       )}
     </Row>
@@ -107,7 +107,8 @@ function EmailItem({ item, leadId }: { item: Extract<TimelineItem, { kind: 'emai
 }
 
 /** Tudo o que aconteceu com o lead, de todos os canais, do mais novo ao mais antigo. */
-export function LeadTimeline({ items, leadId }: { items: TimelineItem[]; leadId: string }) {
+/** `here`: a página onde a linha do tempo está (ficha ou drawer da Pipeline), base do Responder. */
+export function LeadTimeline({ items, leadId, here = `/painel/leads/${leadId}` }: { items: TimelineItem[]; leadId: string; here?: string }) {
   const [filter, setFilter] = useState<Filter>('tudo');
   const [limit, setLimit] = useState(40);
   const shown = items.filter((i) => filter === 'tudo' || i.kind === filter);
@@ -131,7 +132,7 @@ export function LeadTimeline({ items, leadId }: { items: TimelineItem[]; leadId:
       {shown.length === 0 ? <p className="text-sm text-muted-foreground">Nada por aqui ainda.</p> : (
         <ol className="space-y-4">
           {shown.slice(0, limit).map((item) => {
-            if (item.kind === 'email') return <EmailItem key={`e-${item.id}`} item={item} leadId={leadId} />;
+            if (item.kind === 'email') return <EmailItem key={`e-${item.id}`} item={item} here={here} />;
             if (item.kind === 'whatsapp') {
               return (
                 <Row key={`w-${item.id}`} item={item} meta={<><Direction d={item.direction} />{item.by && <span>{item.by}</span>}</>}>

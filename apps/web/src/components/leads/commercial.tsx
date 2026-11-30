@@ -1,7 +1,7 @@
 'use client';
 
-import type { CommercialStage } from '@lps/domain';
-import { ExternalLink, Loader2, MessageCircle, PanelTop, Pencil, Video } from 'lucide-react';
+import { commercialStageLabel, nextCommercialStage, type CommercialStage } from '@lps/domain';
+import { ArrowRight, ExternalLink, Loader2, MessageCircle, PanelTop, Pencil, Video } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, useTransition, type ReactNode } from 'react';
 import { materialOnWhatsAppAction } from '@/app/painel/leads/[id]/actions';
@@ -25,6 +25,21 @@ export function EntryStageSelect({ entry }: { entry: EntryInfo }) {
       />
       {stage.error && <p role="status" className="text-xs text-warning">{stage.error}</p>}
       {stage.dialog}
+    </div>
+  );
+}
+
+/** Leva o lead para a etapa seguinte do quadro (as mesmas regras do arrastar). Some em Ganho e Perdido. */
+export function AdvanceStageButton({ entry, className = 'h-9' }: { entry: EntryInfo; className?: string }) {
+  const stage = useStageChange(entry);
+  const next = nextCommercialStage(entry.stage);
+  if (!next) return null;
+  return (
+    <div className="space-y-1">
+      <Button className={className} disabled={stage.pending} onClick={() => stage.change(next)} data-tip={`Mover para ${commercialStageLabel(next)}`}>
+        {stage.pending ? <Loader2 className="animate-spin" /> : <ArrowRight />}{commercialStageLabel(next)}
+      </Button>
+      {stage.error && <p role="status" className="text-xs text-warning">{stage.error}</p>}
     </div>
   );
 }

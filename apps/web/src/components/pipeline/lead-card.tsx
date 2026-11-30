@@ -1,5 +1,5 @@
 import type { ChatState, ContactStatus, Lead, PipelineEntry } from '@lps/domain';
-import { CalendarClock, Check, Eye, EyeOff, FileText, MessagesSquare, Plus } from 'lucide-react';
+import { CalendarClock, Check, Eye, EyeOff, MessagesSquare, Plus } from 'lucide-react';
 import Link, { useLinkStatus } from 'next/link';
 import { createContext, useContext, type ReactNode } from 'react';
 import { QuickLinks } from '@/components/leads/quick-links';
@@ -95,7 +95,7 @@ export type EntryCardProps = {
   lead: Lead;
   /** Batch de onde o lead veio, ou "Manual". */
   origin: string;
-  /** Para onde o clique leva: a conversa (um contato) ou a lista de conversas. */
+  /** Para onde o clique leva: o drawer com a ficha do lead. */
   href: string;
   active?: boolean;
   contactsCount: number;
@@ -126,12 +126,6 @@ export function EntryCard({ entry, lead, origin, href, active, contactsCount, no
         <span className="mt-2 flex items-center justify-between gap-2 text-xs">
           <span className="min-w-0 truncate text-muted-foreground">{daysInStage(entry.stage_changed_at, now)}</span>
           <span className="flex items-center gap-2">
-            {/* Em Novo lead, a ficha é onde se decide se vale abordar. */}
-            {entry.stage === 'novo_lead' && (
-              <Link href={`/painel/leads/${lead.id}`} draggable={false} data-tip="Abrir a ficha do lead" className="pointer-events-auto inline-flex h-6 items-center gap-1 rounded-md border border-border px-1.5 text-muted-foreground hover:bg-accent hover:text-foreground">
-                <FileText className="size-3" />Ficha
-              </Link>
-            )}
             <QuickLinks lead={lead} />
           </span>
         </span>

@@ -26,6 +26,7 @@ export function CallDrawer({ leadId, closeHref, phone, phoneLabel, hasNextAction
         }}
       >
         <input type="hidden" name="leadId" value={leadId} />
+        <input type="hidden" name="back" value={closeHref} />
         {phone && <a href={`tel:+${phone}`} className="inline-flex h-9 items-center justify-center gap-2 rounded-md border border-border text-sm hover:bg-accent"><Phone className="size-4" />Ligar para {phoneLabel}</a>}
         <Field label="Quem ligou">
           <Select name="direction" defaultValue="saida" options={[{ value: 'saida', label: 'Eu liguei' }, { value: 'entrada', label: 'O lead ligou' }]} />
@@ -68,6 +69,7 @@ export function NextActionDrawer({ leadId, closeHref }: { leadId: string; closeH
         }}
       >
         <input type="hidden" name="leadId" value={leadId} />
+        <input type="hidden" name="back" value={closeHref} />
         <NextActionFields defaultChoice="1" allowNone={false} />
         {error && <ErrorNote>{error}</ErrorNote>}
         <div className="mt-auto pt-2"><Button type="submit" className="w-full" disabled={pending}>{pending && <Loader2 className="animate-spin" />}Salvar</Button></div>

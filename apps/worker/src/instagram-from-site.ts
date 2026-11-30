@@ -1,14 +1,14 @@
 import './env';
-import { createAdminClient, enqueueJob, getApifyToken, getBatch, getEntry, INSTAGRAM_MEDIA_JOB, logEvent, recordApifyRun, scopeDb, updateLead, workspaceOfRow, type Db } from '@lps/db';
-import { classifyLink, DEFAULT_CRITERIA, instagramProfileFromLinks, isQualifiedOrLater, scoreLead, type Lead } from '@lps/domain';
+import { createAdminClient, getApifyToken, getBatch, logEvent, recordApifyRun, scopeDb, updateLead, workspaceOfRow, type Db } from '@lps/db';
+import { classifyLink, DEFAULT_CRITERIA, instagramProfileFromLinks, scoreLead, type Lead } from '@lps/domain';
 import { fetchDataset, getRun, INSTAGRAM_ACTOR, latestPostDate, runOutcome, startActorRun, usernameFromUrl, type InstagramProfile } from '@lps/integrations';
 import { closeBrowser } from './browser';
 import { probeSite } from './site-probe';
 
 /**
  * Leads analisados antes de o sistema ler o Instagram do site: abre o site de novo, acha o perfil,
- * busca a data do último post (uma busca no Apify por workspace), refaz a nota de quem está em Novo lead
- * e, para quem já passou de Qualificado na Comercial, pede as imagens do Instagram.
+ * busca a data do último post (uma busca no Apify por workspace) e refaz a nota de quem está em Novo lead.
+ * As imagens do Instagram não: só o botão Analisar Instagram da ficha lê o perfil.
  * Uso: pnpm leads:instagram-from-site <batch_id | --all> [--dry]
  */
 const args = process.argv.slice(2).filter((a) => a !== '--');
@@ -20,10 +20,6 @@ if (!target) {
 }
 
 const admin = createAdminClient();
-// Etapas antigas de leads.stage depois de Qualificado: só até a 0039 (depois todo lead fica em revisar e vale a entrada da Comercial).
-const LEGACY_AFTER_QUALIFIED = ['completar', 'pagina', 'video', 'crm', 'vendido', 'sem_interesse'];
-const afterQualified = async (db: Db, lead: Lead) => LEGACY_AFTER_QUALIFIED.includes(lead.stage) || isQualifiedOrLater((await getEntry(db, lead.id))?.stage);
-
 async function batchesToFix(): Promise<{ id: string; workspaceId: string }[]> {
   if (target !== 'all') {
     const workspaceId = await workspaceOfRow(admin, 'batches', target!);
@@ -123,9 +119,6 @@ for (const [workspaceId, items] of byWorkspace) {
     }
     await updateLead(db, lead.id, patch);
     await logEvent(db, lead.id, 'instagram_do_site', { instagram_url });
-    if (!lead.instagram_media?.length && (await afterQualified(db, lead))) {
-      await enqueueJob(db, { type: INSTAGRAM_MEDIA_JOB, payload: { lead_id: lead.id }, dedupeKey: `${INSTAGRAM_MEDIA_JOB}:${lead.id}:site` });
-    }
   }
 }
 console.log('Pronto.');

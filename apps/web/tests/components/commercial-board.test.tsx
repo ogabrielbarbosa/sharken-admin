@@ -40,11 +40,11 @@ describe('CommercialBoard', () => {
     expect(screen.queryByText('Negócio perdido')).toBeNull();
   });
 
-  it('card: origem, dias na etapa, conversa direta com um contato e lista com nenhum', () => {
+  it('card: origem, dias na etapa e o clique abre o drawer da ficha (com um contato ou nenhum)', () => {
     render(<CommercialBoard {...props} />);
     expect(within(column('Novo lead')).getByText('Dentistas em Taubaté · Dentista · Taubaté')).toBeTruthy();
     expect(within(column('Novo lead')).getByText('9 dias na etapa')).toBeTruthy();
-    expect(within(column('Em conversa')).getByRole('link', { name: 'Negócio em_conversa' }).getAttribute('href')).toBe('/painel/crm?aba=aberto&contato=c1');
+    expect(within(column('Em conversa')).getByRole('link', { name: 'Negócio em_conversa' }).getAttribute('href')).toBe('/painel/pipeline?origem=b1&lead=l-em_conversa');
     expect(within(column('Novo lead')).getByRole('link', { name: 'Negócio novo_lead' }).getAttribute('href')).toBe('/painel/pipeline?origem=b1&lead=l-novo_lead');
   });
 
@@ -74,10 +74,9 @@ describe('CommercialBoard', () => {
     expect(actions.moveEntryAction).toHaveBeenCalledWith('l-em_conversa', 'qualificado');
   });
 
-  it('Novo lead tem o atalho para a ficha; as outras etapas não', () => {
+  it('o card não tem mais o atalho Ficha (o clique já abre a ficha)', () => {
     render(<CommercialBoard {...props} />);
-    expect(within(column('Novo lead')).getByRole('link', { name: 'Ficha' }).getAttribute('href')).toBe('/painel/leads/l-novo_lead');
-    expect(within(column('Em conversa')).queryByRole('link', { name: 'Ficha' })).toBeNull();
+    expect(within(column('Novo lead')).queryByRole('link', { name: 'Ficha' })).toBeNull();
   });
 
   it('quem pediu para parar não sai de Perdido: aviso no quadro, sem diálogo nem ação', () => {
