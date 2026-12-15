@@ -27,6 +27,7 @@ export * from './profiles';
 export * from './responsible';
 export * from './lead-list';
 export * from './lead-edit';
+export * from './lead-sources';
 export * from './emails';
 export * from './material';
 export * from './strategies';

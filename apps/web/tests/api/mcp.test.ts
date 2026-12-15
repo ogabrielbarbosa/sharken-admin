@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   createSignedUrls: vi.fn(),
   publishPage: vi.fn(),
   scopeDb: vi.fn(),
+  ensureLeadSource: vi.fn(),
+  createLeadsFromSource: vi.fn(),
 }));
 
 vi.mock('@/lib/mcp/access', () => ({ resolveAccess: mocks.resolveAccess }));
@@ -29,6 +31,8 @@ vi.mock('@lps/db', async (importOriginal) => {
     mcpListLeads: mocks.mcpListLeads,
     publishPage: mocks.publishPage,
     scopeDb: mocks.scopeDb,
+    ensureLeadSource: mocks.ensureLeadSource,
+    createLeadsFromSource: mocks.createLeadsFromSource,
   };
 });
 
@@ -89,14 +93,37 @@ describe('/api/mcp', () => {
     expect((await result(res)).serverInfo.name).toBe('sharken');
   });
 
-  it('tools/list: só as ferramentas de página gravam', async () => {
+  it('tools/list: só as ferramentas de página e a de criar leads gravam', async () => {
     const { tools } = await result(await rpc('tools/list', {}));
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      'alterar_expiracao_da_pagina', 'listar_atendimentos', 'listar_batches', 'listar_leads', 'listar_paginas', 'listar_workspaces',
+      'alterar_expiracao_da_pagina', 'criar_leads', 'listar_atendimentos', 'listar_batches', 'listar_fontes', 'listar_leads', 'listar_paginas', 'listar_workspaces',
       'preparar_upload_da_pagina', 'publicar_pagina', 'ver_atendimento', 'ver_batch', 'ver_imagens_do_lead', 'ver_lead',
     ]);
     const writers = tools.filter((t: { annotations?: { readOnlyHint?: boolean } }) => !t.annotations?.readOnlyHint).map((t: { name: string }) => t.name).sort();
-    expect(writers).toEqual(['alterar_expiracao_da_pagina', 'preparar_upload_da_pagina', 'publicar_pagina']);
+    expect(writers).toEqual(['alterar_expiracao_da_pagina', 'criar_leads', 'preparar_upload_da_pagina', 'publicar_pagina']);
+  });
+
+  it('criar_leads grava no workspace, na fonte pedida, e marca a origem', async () => {
+    mocks.scopeDb.mockReturnValue('scoped');
+    mocks.ensureLeadSource.mockResolvedValue({ batch: { id: 'b1', name: 'Agente IA', business_type: 'Dentista', location: 'Manual' }, created: true });
+    mocks.createLeadsFromSource.mockResolvedValue([{ ok: true, id: LEAD_ID, known: false }, { ok: false, error: 'Informe um nome ou um link.' }]);
+    const r = await call('criar_leads', { fonte: 'Agente IA', tipo_de_negocio_da_fonte: 'Dentista', leads: [{ nome: 'Clínica', telefone: '11988887777', instagram: '@clinica' }, {}] });
+    expect(r.isError).toBeFalsy();
+    expect(mocks.scopeDb).toHaveBeenCalledWith(expect.anything(), 'w1');
+    expect(mocks.ensureLeadSource).toHaveBeenCalledWith('scoped', 'Agente IA', 'Dentista');
+    expect(mocks.createLeadsFromSource).toHaveBeenCalledWith('scoped', [
+      expect.objectContaining({ name: 'Clínica', phone: '11988887777', instagram_url: '@clinica' }), expect.anything(),
+    ], { batchId: 'b1', by: 'u1', via: 'mcp' });
+    const out = JSON.parse(r.content[0].text);
+    expect(out).toMatchObject({ fonte: { id: 'b1', nome: 'Agente IA', criada_agora: true }, criados: 1, com_erro: 1 });
+    expect(out.leads[0]).toMatchObject({ id: LEAD_ID, situacao: 'criado', ficha: `https://admin.test/painel/leads/${LEAD_ID}` });
+  });
+
+  it('criar_leads em workspace fora do acesso não grava', async () => {
+    const r = await call('criar_leads', { workspace: 'outro', leads: [{ nome: 'X' }] });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toBe('Workspace não encontrado.');
+    expect(mocks.createLeadsFromSource).not.toHaveBeenCalled();
   });
 
   it('publicar_pagina grava no workspace do lead e devolve o link', async () => {

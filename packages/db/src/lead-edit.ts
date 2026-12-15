@@ -14,14 +14,14 @@ const logChange = (db: Db, leadId: string, change: LeadChange, by: string | null
  * Cria um lead digitado (sem batch, ou num batch) e manda para a análise: o worker lê o Google e o site.
  * O Instagram só é guardado; ele é lido quando o lead vira Qualificado ou pelo botão da ficha.
  */
-export async function createLead(db: Db, input: NewLeadInput, opts: { batchId: string | null; by: string }): Promise<{ id: string; known: boolean } | { error: string }> {
+export async function createLead(db: Db, input: NewLeadInput, opts: { batchId: string | null; by: string; via?: string }): Promise<{ id: string; known: boolean } | { error: string }> {
   const parsed = newLeadFromInput(input);
   if ('error' in parsed) return parsed;
   if (opts.batchId && !(await getBatch(db, opts.batchId))) return { error: 'Batch não encontrado.' };
   const { row, provisional } = parsed;
   const { inserted, ids } = await importLeads(db, [{
     ...row, batch_id: opts.batchId, place_id: null, is_open: true, rating: null, reviews_count: 0, images_count: 0, categories: [], photos: [], reviews: [],
-  }], { por: opts.by });
+  }], { por: opts.by, ...(opts.via ? { via: opts.via } : {}) });
   const id = ids[0]!;
   if (!inserted) {
     // Já existia: guarda o link do Google que faltava, sem refazer a análise.

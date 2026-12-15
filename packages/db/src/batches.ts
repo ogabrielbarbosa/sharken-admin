@@ -64,10 +64,11 @@ export async function createProfileBatch(db: Db, b: NewProfileBatch): Promise<Ba
 }
 
 /** Batch sem busca: os leads são cadastrados à mão. */
-export async function createManualBatch(db: Db, businessType: string): Promise<Batch> {
+export async function createManualBatch(db: Db, businessType: string, name?: string): Promise<Batch> {
   const { data, error } = await db
     .from('batches')
     .insert({
+      ...(name?.trim() ? { name: name.trim() } : {}),
       location: MANUAL_LOCATION,
       location_key: toLocationKey(MANUAL_LOCATION),
       business_type: businessType.trim(),
