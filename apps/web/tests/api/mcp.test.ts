@@ -15,12 +15,15 @@ const mocks = vi.hoisted(() => ({
   scopeDb: vi.fn(),
   ensureLeadSource: vi.fn(),
   createLeadsFromSource: vi.fn(),
+  deleteLeads: vi.fn(),
+  deleteBatchWithReport: vi.fn(),
+  removeFiles: vi.fn(),
 }));
 
 vi.mock('@/lib/mcp/access', () => ({ resolveAccess: mocks.resolveAccess }));
 vi.mock('@lps/db', async (importOriginal) => {
   const real = await importOriginal<typeof import('@lps/db')>();
-  const fake = { storage: { from: () => ({ createSignedUrls: mocks.createSignedUrls }) } };
+  const fake = { storage: { from: () => ({ createSignedUrls: mocks.createSignedUrls, remove: mocks.removeFiles }) } };
   return {
     ...real,
     createAdminClient: () => fake,
@@ -33,6 +36,8 @@ vi.mock('@lps/db', async (importOriginal) => {
     scopeDb: mocks.scopeDb,
     ensureLeadSource: mocks.ensureLeadSource,
     createLeadsFromSource: mocks.createLeadsFromSource,
+    deleteLeads: mocks.deleteLeads,
+    deleteBatchWithReport: mocks.deleteBatchWithReport,
   };
 });
 
@@ -69,6 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.resolveAccess.mockImplementation(async (token: string) => (token === 'bom' ? access : null));
   mocks.createSignedUrls.mockResolvedValue({ data: [], error: null });
+  mocks.removeFiles.mockResolvedValue({ data: [], error: null });
 });
 
 describe('/api/mcp', () => {
@@ -93,30 +99,96 @@ describe('/api/mcp', () => {
     expect((await result(res)).serverInfo.name).toBe('sharken');
   });
 
-  it('tools/list: só as ferramentas de página e a de criar leads gravam', async () => {
+  it('tools/list: só as ferramentas de página e as de criar e apagar leads gravam', async () => {
     const { tools } = await result(await rpc('tools/list', {}));
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      'alterar_expiracao_da_pagina', 'criar_leads', 'listar_atendimentos', 'listar_batches', 'listar_fontes', 'listar_leads', 'listar_paginas', 'listar_workspaces',
+      'alterar_expiracao_da_pagina', 'apagar_batch', 'apagar_leads', 'criar_leads', 'listar_atendimentos', 'listar_batches', 'listar_fontes', 'listar_leads', 'listar_paginas', 'listar_workspaces',
       'preparar_upload_da_pagina', 'publicar_pagina', 'ver_atendimento', 'ver_batch', 'ver_imagens_do_lead', 'ver_lead',
     ]);
     const writers = tools.filter((t: { annotations?: { readOnlyHint?: boolean } }) => !t.annotations?.readOnlyHint).map((t: { name: string }) => t.name).sort();
-    expect(writers).toEqual(['alterar_expiracao_da_pagina', 'criar_leads', 'preparar_upload_da_pagina', 'publicar_pagina']);
+    expect(writers).toEqual(['alterar_expiracao_da_pagina', 'apagar_batch', 'apagar_leads', 'criar_leads', 'preparar_upload_da_pagina', 'publicar_pagina']);
+    const destructive = tools.filter((t: { annotations?: { destructiveHint?: boolean } }) => t.annotations?.destructiveHint).map((t: { name: string }) => t.name).sort();
+    expect(destructive).toEqual(['apagar_batch', 'apagar_leads']);
+    // Os campos do agente aceitam valor errado sem derrubar o lote, mas o schema mostra o tipo certo ao cliente.
+    const criar = tools.find((t: { name: string }) => t.name === 'criar_leads');
+    const item = criar.inputSchema.properties.leads.items.properties;
+    expect(item.nota_google).toMatchObject({ type: 'number', minimum: 0, maximum: 5 });
+    expect(item.site_status.enum).toEqual(['funcionando', 'fora_do_ar', 'sem_site']);
   });
 
   it('criar_leads grava no workspace, na fonte pedida, e marca a origem', async () => {
     mocks.scopeDb.mockReturnValue('scoped');
     mocks.ensureLeadSource.mockResolvedValue({ batch: { id: 'b1', name: 'Agente IA', business_type: 'Dentista', location: 'Manual' }, created: true });
-    mocks.createLeadsFromSource.mockResolvedValue([{ ok: true, id: LEAD_ID, known: false }, { ok: false, error: 'Informe um nome ou um link.' }]);
+    mocks.createLeadsFromSource
+      .mockResolvedValueOnce([{ ok: true, id: LEAD_ID, known: false, updated: false }])
+      .mockResolvedValueOnce([{ ok: false, error: 'Informe um nome ou um link.' }]);
     const r = await call('criar_leads', { fonte: 'Agente IA', tipo_de_negocio_da_fonte: 'Dentista', leads: [{ nome: 'Clínica', telefone: '11988887777', instagram: '@clinica' }, {}] });
     expect(r.isError).toBeFalsy();
     expect(mocks.scopeDb).toHaveBeenCalledWith(expect.anything(), 'w1');
     expect(mocks.ensureLeadSource).toHaveBeenCalledWith('scoped', 'Agente IA', 'Dentista');
-    expect(mocks.createLeadsFromSource).toHaveBeenCalledWith('scoped', [
-      expect.objectContaining({ name: 'Clínica', phone: '11988887777', instagram_url: '@clinica' }), expect.anything(),
-    ], { batchId: 'b1', by: 'u1', via: 'mcp' });
+    expect(mocks.createLeadsFromSource).toHaveBeenNthCalledWith(1, 'scoped', [
+      expect.objectContaining({ name: 'Clínica', phone: '11988887777', instagram_url: '@clinica' }),
+    ], { batchId: 'b1', by: 'u1', via: 'mcp', overwrite: false, noApify: false });
     const out = JSON.parse(r.content[0].text);
     expect(out).toMatchObject({ fonte: { id: 'b1', nome: 'Agente IA', criada_agora: true }, criados: 1, com_erro: 1 });
     expect(out.leads[0]).toMatchObject({ id: LEAD_ID, situacao: 'criado', ficha: `https://admin.test/painel/leads/${LEAD_ID}` });
+  });
+
+  it('criar_leads passa os dados do agente, o sem_apify e o sobrescrever, e ignora campo com tipo errado', async () => {
+    mocks.scopeDb.mockReturnValue('scoped');
+    mocks.createLeadsFromSource.mockResolvedValue([{ ok: true, id: LEAD_ID, known: true, updated: true }]);
+    const r = await call('criar_leads', {
+      sobrescrever: true,
+      leads: [{
+        nome: 'Clínica', nota_google: 4.5, avaliacoes_google: 770, fotos_google: 'trinta e dois', instagram_seguidores: 4291, score: 100,
+        sem_apify: true, site_status: 'sem_site', fluxo: 'criar_site', socios: [{ nome: 'Ana', cargo: 'Sócia' }],
+        avaliacoes: Array.from({ length: 12 }, (_, i) => ({ autor: `A${i}`, nota: 5, texto: 'ótimo', data: '2026-11-01' })),
+      }],
+    });
+    expect(r.isError).toBeFalsy();
+    const [, items, opts] = mocks.createLeadsFromSource.mock.calls[0]!;
+    expect(opts).toEqual({ batchId: null, by: 'u1', via: 'mcp', overwrite: true, noApify: true });
+    expect(items[0].agent).toMatchObject({
+      rating: 4.5, reviews_count: 770, instagram_followers: 4291, score: 100, site_status: 'sem_site', flow: 'criar_site',
+      partners: [{ name: 'Ana', role: 'Sócia' }],
+    });
+    expect(items[0].agent.images_count).toBeUndefined();
+    expect(items[0].agent.reviews).toHaveLength(10);
+    const out = JSON.parse(r.content[0].text);
+    expect(out).toMatchObject({ atualizados: 1, criados: 0 });
+    expect(out.leads[0]).toMatchObject({ situacao: 'atualizado', campos_ignorados: ['fotos_google'] });
+  });
+
+  it('apagar_leads exige confirmar e apaga no workspace', async () => {
+    mocks.scopeDb.mockReturnValue('scoped');
+    const semConfirmar = await call('apagar_leads', { lead_ids: [LEAD_ID] });
+    expect(semConfirmar.isError).toBe(true);
+    expect(mocks.deleteLeads).not.toHaveBeenCalled();
+    mocks.deleteLeads.mockResolvedValue([
+      { id: LEAD_ID, result: 'apagado', storagePaths: ['w1/a.png'] }, { id: CONTACT_ID, result: 'mantido', reason: 'tem conversa no WhatsApp' },
+    ]);
+    const r = await call('apagar_leads', { lead_ids: [LEAD_ID, CONTACT_ID], confirmar: true });
+    expect(r.isError).toBeFalsy();
+    expect(mocks.deleteLeads).toHaveBeenCalledWith('scoped', [LEAD_ID, CONTACT_ID]);
+    expect(mocks.removeFiles).toHaveBeenCalledWith(['w1/a.png']);
+    expect(JSON.parse(r.content[0].text)).toMatchObject({ apagados: 1, mantidos: 1, leads: [{ situacao: 'apagado' }, { situacao: 'mantido', motivo: 'tem conversa no WhatsApp' }] });
+  });
+
+  it('só o dono apaga', async () => {
+    mocks.resolveAccess.mockResolvedValue({ ...access, workspaces: [{ ...access.workspaces[0]!, role: 'member' }] });
+    const r = await call('apagar_batch', { batch_id: LEAD_ID, confirmar: true });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toBe('Só o dono do workspace pode apagar.');
+    expect(mocks.deleteBatchWithReport).not.toHaveBeenCalled();
+  });
+
+  it('apagar_batch devolve quantos saíram e quem ficou', async () => {
+    mocks.scopeDb.mockReturnValue('scoped');
+    mocks.deleteBatchWithReport.mockResolvedValue({ batch: 'Agente IA', apagados: 62, mantidos: [{ id: LEAD_ID, nome: 'Odonto' }], storagePaths: [] });
+    const r = await call('apagar_batch', { batch_id: LEAD_ID, confirmar: true });
+    expect(r.isError).toBeFalsy();
+    expect(mocks.deleteBatchWithReport).toHaveBeenCalledWith('scoped', LEAD_ID);
+    expect(JSON.parse(r.content[0].text)).toMatchObject({ batch_apagado: 'Agente IA', leads_apagados: 62, leads_mantidos: [{ nome: 'Odonto' }] });
   });
 
   it('criar_leads em workspace fora do acesso não grava', async () => {

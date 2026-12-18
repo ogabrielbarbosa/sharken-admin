@@ -23,7 +23,7 @@ export type ApifyPlace = {
   temporarilyClosed?: boolean | null;
 };
 
-export type LeadReview = { text: string; stars: number };
+export type LeadReview = { text: string; stars: number; author?: string; date?: string };
 
 export type NewLead = {
   /** Null no lead cadastrado sem batch. */

@@ -100,10 +100,15 @@ export type Lead = {
   instagram_url: string | null;
   instagram_last_post_at: string | null;
   instagram_media: InstagramMedia[];
+  /** Mandados pelo agente de prospecção (migração 0042). */
+  instagram_followers?: number | null;
+  instagram_posts?: number | null;
   site_status: SiteStatus | null;
   site_checks: unknown[];
   site_data: SiteData | null;
   site_signals: SiteSignal[] | null;
+  /** Tempo de carregamento medido pelo agente de prospecção (migração 0042). */
+  site_load_ms?: number | null;
   flow: Flow | null;
   summary: string | null;
   reason: string | null;

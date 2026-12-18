@@ -51,7 +51,7 @@ describe('lead cadastrado sem batch', () => {
   });
   it('não duplica quem já existe', async () => {
     const a = await create({ name: 'Repetido', website_url: 'repetido.com.br' });
-    expect(await create({ name: 'Repetido 2', website_url: 'https://repetido.com.br/contato' })).toEqual({ id: a.id, known: true });
+    expect(await create({ name: 'Repetido 2', website_url: 'https://repetido.com.br/contato' })).toEqual({ id: a.id, known: true, updated: false });
   });
   it('exige um nome ou um link, e batch do próprio workspace', async () => {
     expect(await createLead(db, {}, { batchId: null, by })).toHaveProperty('error');

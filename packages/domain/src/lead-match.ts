@@ -43,8 +43,9 @@ export function sharedPhonesOf(leads: { phone_e164: string | null }[]): Set<stri
  * O que o lead existente ganha quando outra fonte o acha de novo. Campo vazio é preenchido; os números do Maps
  * (nota, avaliações, fotos) vêm do Maps; a data do último post fica com a mais recente. Etapa e andamento não mudam.
  */
-export function mergeIncoming(existing: Lead, incoming: NewLead): Partial<Lead> {
-  const patch: Partial<Lead> = incoming.place_id ? mergeLeadOnReimport(existing, incoming) : {};
+export function mergeIncoming(existing: Lead, incoming: NewLead, opts: { googleReimport?: boolean } = {}): Partial<Lead> {
+  // Sem `googleReimport: false`, um place_id conta como nova leitura do Google (nota, avaliações e fotos vêm dela).
+  const patch: Partial<Lead> = incoming.place_id && opts.googleReimport !== false ? mergeLeadOnReimport(existing, incoming) : {};
   const fill = <K extends keyof Lead & keyof NewLead>(key: K) => {
     const value = incoming[key];
     const current = existing[key];

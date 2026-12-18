@@ -62,7 +62,8 @@ export function fakeDb(pg: PGlite): Db {
       }
       const params: unknown[] = [];
       const p = (v: unknown) => (params.push(v), `$${params.length}`);
-      const cond = ([c, k, v]: Filter) => (k === 'in' ? `${c} = any(${p(v)})` : k === '@>' ? `${c} @> ${p(v)}::text[]` : k === 'is' ? `${c} is ${v === null ? 'null' : String(v)}` : k === 'isnot' ? `${c} is not ${v === null ? 'null' : String(v)}` : `${c} ${k} ${p(v)}`);
+      // `coluna->>chave` (campo do JSON, como no PostgREST) vira `coluna->>'chave'`.
+      const cond = ([raw, k, v]: Filter, _i?: number, _a?: unknown, c = raw.replace(/->>(\w+)$/, "->>'$1'")) => (k === 'in' ? `${c} = any(${p(v)})` : k === '@>' ? `${c} @> ${p(v)}::text[]` : k === 'is' ? `${c} is ${v === null ? 'null' : String(v)}` : k === 'isnot' ? `${c} is not ${v === null ? 'null' : String(v)}` : `${c} ${k} ${p(v)}`);
       // Embutidos: a chave estrangeira segue a convenção `<tabela no singular>_id` (leads → lead_id).
       // Filtro `apelido.coluna` vale para as linhas embutidas; `!inner` e `is(apelido, null)` filtram as de cima.
       const embedOf = (c: string) => s.embeds.find((e) => c === e.alias || c.startsWith(`${e.alias}.`));

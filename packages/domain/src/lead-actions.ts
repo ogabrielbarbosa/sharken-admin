@@ -15,6 +15,7 @@ export function availableActions(lead: { stage: LeadStage }): LeadAction[] {
 const LABELS: Record<string, string> = {
   reanalise: 'Voltou para a análise (regras novas de descarte)',
   enriquecido: 'Contatos procurados no site, WHOIS e CNPJ',
+  dados_do_agente: 'Dados recebidos do agente de prospecção',
   instagram_do_site: 'Instagram achado no site',
   reencontrado: 'Encontrado de novo em outro batch',
   instagram_atualizado: 'Instagram analisado',

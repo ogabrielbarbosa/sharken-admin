@@ -17,6 +17,9 @@ export type Company = {
   trade_name: string | null;
   status: string | null;
   activity: string | null;
+  /** Só quando vem do agente de prospecção. */
+  opened_at?: string;
+  size?: string;
 };
 
 export type Enrichment = {

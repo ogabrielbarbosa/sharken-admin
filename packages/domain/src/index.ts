@@ -48,3 +48,4 @@ export * from './lead-edit';
 export * from './email';
 export * from './pipelines';
 export * from './strategies';
+export * from './agent-lead';

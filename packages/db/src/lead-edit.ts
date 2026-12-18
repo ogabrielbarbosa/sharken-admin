@@ -1,4 +1,4 @@
-import { batchCountry, batchName, editLeadField, instagramHandle, newLeadFromInput, type Batch, type Lead, type LeadChange, type LeadField, type NewLeadInput } from '@lps/domain';
+import { agentLeadPatch, agentSkips, batchCountry, batchName, editLeadField, fillEmpty, type AgentLeadData, instagramHandle, newLeadFromInput, type Batch, type Lead, type LeadChange, type LeadField, type NewLeadInput } from '@lps/domain';
 import { getBatch } from './batches';
 import type { Db } from './client';
 import { enqueueJob } from './jobs';
@@ -10,31 +10,72 @@ type Result = { error?: string };
 
 const logChange = (db: Db, leadId: string, change: LeadChange, by: string | null) => logEvent(db, leadId, 'dados_editados', { ...change, por: by });
 
+export type CreateLeadOpts = {
+  batchId: string | null;
+  by: string;
+  via?: string;
+  /** Dados já coletados por um agente de prospecção (MCP): gravados no lead, e a análise não refaz o que veio. */
+  agent?: AgentLeadData;
+  /** Não ler o Google pelo Apify, nem com o link do Maps. */
+  noApify?: boolean;
+  /** Lead que já existe: troca os campos enviados (sem `overwrite`, só preenche os vazios). Nunca muda etapa nem Comercial. */
+  overwrite?: boolean;
+};
+
+export type CreateLeadResult = { id: string; known: boolean; updated: boolean };
+
 /**
  * Cria um lead digitado (sem batch, ou num batch) e manda para a análise: o worker lê o Google e o site.
  * O Instagram só é guardado; ele é lido quando o lead vira Qualificado ou pelo botão da ficha.
  */
-export async function createLead(db: Db, input: NewLeadInput, opts: { batchId: string | null; by: string; via?: string }): Promise<{ id: string; known: boolean } | { error: string }> {
+export async function createLead(db: Db, input: NewLeadInput, opts: CreateLeadOpts): Promise<CreateLeadResult | { error: string }> {
   const parsed = newLeadFromInput(input);
   if ('error' in parsed) return parsed;
   if (opts.batchId && !(await getBatch(db, opts.batchId))) return { error: 'Batch não encontrado.' };
   const { row, provisional } = parsed;
+  const extra = opts.agent ? agentLeadPatch(opts.agent, row.website_url) : {};
+  const fromAgent = Object.keys(extra).length > 0;
   const { inserted, ids } = await importLeads(db, [{
     ...row, batch_id: opts.batchId, place_id: null, is_open: true, rating: null, reviews_count: 0, images_count: 0, categories: [], photos: [], reviews: [],
-  }], { por: opts.by, ...(opts.via ? { via: opts.via } : {}) });
+    ...(extra as object),
+  } as never], { por: opts.by, ...(opts.via ? { via: opts.via } : {}) }, { googleReimport: false });
   const id = ids[0]!;
+  const agentEvent = (campos: string[], sobrescrito: boolean) =>
+    logEvent(db, id, 'dados_do_agente', { campos, sobrescrito, por: opts.by, ...(opts.via ? { via: opts.via } : {}) });
+
   if (!inserted) {
-    // Já existia: guarda o link do Google que faltava, sem refazer a análise.
     const lead = (await getLead(db, id))!;
-    if (row.maps_url && !lead.maps_url && !lead.place_id) await saveLeadField(db, id, 'maps_url', row.maps_url, opts.by);
-    return { id, known: true };
+    let patch: Partial<Lead>;
+    if (opts.overwrite) {
+      // Os campos enviados por cima; o nome provisório (tirado do link) não troca o de verdade.
+      const sent = Object.fromEntries(Object.entries(row).filter(([k, v]) => v !== null && v !== '' && !(k === 'name' && provisional)));
+      patch = changed(lead, { ...sent, ...extra });
+    } else {
+      // Guarda o link do Google que faltava e o que o agente trouxe e o lead ainda não tinha, sem refazer a análise.
+      patch = fillEmpty(lead, { ...(row.maps_url && !lead.place_id ? { maps_url: row.maps_url } : {}), ...extra });
+    }
+    if (!Object.keys(patch).length) return { id, known: true, updated: false };
+    await updateLead(db, id, patch);
+    await agentEvent(Object.keys(patch), !!opts.overwrite);
+    return { id, known: true, updated: true };
   }
+  if (fromAgent) await agentEvent(Object.keys(extra), false);
+  const skips = agentSkips(opts.agent ?? {}, !!opts.noApify);
   await enqueueJob(db, {
     type: 'analyze_lead',
-    payload: { lead_id: id, manual: '1', ...(provisional ? { provisional: '1' } : {}) },
+    payload: {
+      lead_id: id, manual: '1', ...(provisional ? { provisional: '1' } : {}),
+      ...(skips.maps ? { no_maps: '1' } : {}), ...(skips.summary ? { keep_summary: '1' } : {}),
+      ...(skips.reason ? { keep_reason: '1' } : {}), ...(skips.score ? { keep_score: '1' } : {}),
+    },
     dedupeKey: `analyze_lead:${id}`,
   });
-  return { id, known: false };
+  return { id, known: false, updated: false };
+}
+
+/** Só o que muda de verdade (para o histórico não listar campo igual). */
+function changed(lead: Lead, patch: Partial<Lead>): Partial<Lead> {
+  return Object.fromEntries(Object.entries(patch).filter(([k, v]) => JSON.stringify(lead[k as keyof Lead] ?? null) !== JSON.stringify(v ?? null))) as Partial<Lead>;
 }
 
 /** Edita um campo da ficha, registra no histórico e, se for o link do Google ou o site, manda ler de novo. */

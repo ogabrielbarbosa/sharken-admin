@@ -123,7 +123,8 @@ export const analyzeLeadJob: Handler = async (db, job: Job) => {
   if (job.payload.manual === '1') {
     // Lead digitado: Google e site preenchem o que falta. O Instagram só é guardado (a leitura é paga e fica para Qualificado).
     const provisional = job.payload.provisional === '1';
-    const maps = await fillFromMaps(db, current, job.workspace_id, provisional);
+    // Sem Apify (pedido, ou nota e avaliações já vieram do agente de prospecção): o Google não é lido.
+    const maps = job.payload.no_maps === '1' ? { lead: current, error: null } : await fillFromMaps(db, current, job.workspace_id, provisional);
     mapsError = maps.error;
     const site = await resolveSite(db, maps.lead);
     lead = await resolveEnrichment(db, await resolveSiteInstagram(db, await fillFromSite(db, site, provisional && !site.place_id), null));
@@ -133,14 +134,22 @@ export const analyzeLeadJob: Handler = async (db, job: Job) => {
   }
 
   // Uma falha da IA é repetida pelo worker. Depois das tentativas, onFailure segue sem o resumo.
-  const analysis = await analyzeLead(lead);
-  const patch = { summary: analysis.summary, reason: lead.flow === 'melhorar_site' ? analysis.reason : null, franchise: analysis.franchise || looksLikeFranchise(lead.enrichment), error: mapsError };
+  // Resumo e motivo mandados pelo agente de prospecção ficam como vieram.
+  const keepSummary = job.payload.keep_summary === '1';
+  const keepReason = job.payload.keep_reason === '1';
+  const analysis = keepSummary ? null : await analyzeLead(lead);
+  const patch: Partial<Lead> = {
+    franchise: (analysis?.franchise ?? false) || looksLikeFranchise(lead.enrichment),
+    error: mapsError,
+    ...(analysis ? { summary: analysis.summary } : {}),
+    ...(keepReason ? {} : { reason: lead.flow === 'melhorar_site' ? analysis?.reason ?? null : null }),
+  };
   await updateLead(db, lead.id, patch);
-  await qualify(db, { ...lead, ...patch }, job.payload.manual === '1');
+  await qualify(db, { ...lead, ...patch }, job.payload.manual === '1', job.payload.keep_score === '1');
   await finishBatchIfDone(db, job.payload.batch_id);
 };
 
-async function qualify(db: Db, lead: Lead, manual = false) {
+async function qualify(db: Db, lead: Lead, manual = false, keepScore = false) {
   const batch = lead.batch_id ? await getBatch(db, lead.batch_id) : null;
   const criteria = batch?.criteria ?? DEFAULT_CRITERIA;
   const now = new Date();
@@ -148,6 +157,11 @@ async function qualify(db: Db, lead: Lead, manual = false) {
   const eliminated = checkEliminatory(lead, { ...ctx, now }, criteria, manual || batch?.source === 'manual');
   if (!eliminated.passed) {
     await moveLead(db, lead, 'descartado', { exit_reason: eliminated.reasons.join('; ') }, { reasons: eliminated.reasons });
+    return;
+  }
+  // Pontuação mandada pelo agente de prospecção: não é recalculada por cima.
+  if (keepScore) {
+    await moveLead(db, lead, 'revisar');
     return;
   }
   const { score, reasons } = scoreLead(lead, criteria, now);
@@ -159,6 +173,6 @@ analyzeLeadJob.onFailure = async (db, job, message) => {
   if (!lead || lead.stage !== 'analisando') return;
   await updateLead(db, lead.id, { error: `Análise sem resumo: ${message}` });
   await logEvent(db, lead.id, 'erro_analise', { message });
-  if (lead.site_status) await qualify(db, lead, job.payload.manual === '1');
+  if (lead.site_status) await qualify(db, lead, job.payload.manual === '1', job.payload.keep_score === '1');
   await finishBatchIfDone(db, job.payload.batch_id, 0);
 };

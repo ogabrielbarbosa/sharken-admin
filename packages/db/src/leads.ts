@@ -139,7 +139,7 @@ const withKeys = (l: Lead) => ({ ...l, ...keysOf(l) });
  * Grava o que uma busca achou, cruzando com os leads do workspace por place_id, @ do Instagram, domínio e telefone.
  * Quem já existe ganha o que faltava (sem mudar de etapa) e passa a aparecer também neste batch, como já conhecido.
  */
-export async function importLeads(db: Db, leads: NewLead[], event: object = {}): Promise<{ inserted: number; updated: number; known: number; ids: string[] }> {
+export async function importLeads(db: Db, leads: NewLead[], event: object = {}, opts: { googleReimport?: boolean } = {}): Promise<{ inserted: number; updated: number; known: number; ids: string[] }> {
   const unique = dedupeLeads(leads);
   if (!unique.length) return { inserted: 0, updated: 0, known: 0, ids: [] };
   const ids: string[] = [];
@@ -154,7 +154,7 @@ export async function importLeads(db: Db, leads: NewLead[], event: object = {}):
   for (const lead of unique) {
     const current = findMatch(keysOf(lead), pool, shared);
     if (current) {
-      const patch = mergeIncoming(current, lead);
+      const patch = mergeIncoming(current, lead, opts);
       if (Object.keys(patch).length) await updateLead(db, current.id, patch);
       Object.assign(current, patch, keysOf({ ...current, ...patch }));
       updated += 1;
