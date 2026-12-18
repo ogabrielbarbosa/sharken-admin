@@ -59,6 +59,9 @@ const text = (max: number) => z.string().max(max).optional();
 const INVALID = Object.freeze({ invalido: true });
 const soft = <T extends z.ZodType>(schema: T) => schema.optional().catch(INVALID as never);
 
+/** Booleano que também aceita "true"/"false" em texto (cliente com a lista de ferramentas antiga manda assim). */
+const flag = z.preprocess((v) => (v === 'true' ? true : v === 'false' ? false : v), z.boolean());
+
 const isoDate = z.string().refine((v) => !Number.isNaN(Date.parse(v)), 'data inválida');
 const email = z.string().trim().toLowerCase().pipe(z.email());
 const origin = z.enum(['site', 'whois', 'cnpj']);
@@ -67,7 +70,7 @@ const MAX_PHOTOS = 30;
 const MAX_ITEMS = 30;
 
 const agentFields = {
-  sem_apify: soft(z.boolean()).describe('true: não lê o Google pelo Apify para este lead (vale também o sem_apify da chamada)'),
+  sem_apify: soft(flag).describe('true: não lê o Google pelo Apify para este lead (vale também o sem_apify da chamada)'),
   // Google
   place_id: soft(z.string().min(1).max(300)).describe('place_id do Google'),
   nota_google: soft(z.number().min(0).max(5)).describe('nota no Google, 0 a 5'),
@@ -204,8 +207,8 @@ export function registerLeadTools(server: McpServer, { writeDb, access, baseUrl 
       workspace: workspaceArg,
       fonte: z.string().max(120).optional().describe('nome da fonte personalizada; criada se ainda não existir'),
       tipo_de_negocio_da_fonte: z.string().max(120).optional().describe('só usado ao criar a fonte'),
-      sem_apify: z.boolean().optional().describe('true: nenhum lead da chamada é lido pelo Apify'),
-      sobrescrever: z.boolean().optional().describe('true: lead que já existe tem os campos enviados substituídos'),
+      sem_apify: flag.optional().describe('true: nenhum lead da chamada é lido pelo Apify'),
+      sobrescrever: flag.optional().describe('true: lead que já existe tem os campos enviados substituídos'),
       leads: z.array(leadInput).min(1).max(MAX_LEADS_PER_CALL),
     }),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },

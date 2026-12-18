@@ -114,6 +114,8 @@ describe('/api/mcp', () => {
     const item = criar.inputSchema.properties.leads.items.properties;
     expect(item.nota_google).toMatchObject({ type: 'number', minimum: 0, maximum: 5 });
     expect(item.site_status.enum).toEqual(['funcionando', 'fora_do_ar', 'sem_site']);
+    expect(item.sem_apify.type).toBe('boolean');
+    expect(criar.inputSchema.properties.sobrescrever.type).toBe('boolean');
   });
 
   it('criar_leads grava no workspace, na fonte pedida, e marca a origem', async () => {
@@ -138,7 +140,7 @@ describe('/api/mcp', () => {
     mocks.scopeDb.mockReturnValue('scoped');
     mocks.createLeadsFromSource.mockResolvedValue([{ ok: true, id: LEAD_ID, known: true, updated: true }]);
     const r = await call('criar_leads', {
-      sobrescrever: true,
+      sobrescrever: 'true',
       leads: [{
         nome: 'Clínica', nota_google: 4.5, avaliacoes_google: 770, fotos_google: 'trinta e dois', instagram_seguidores: 4291, score: 100,
         sem_apify: true, site_status: 'sem_site', fluxo: 'criar_site', socios: [{ nome: 'Ana', cargo: 'Sócia' }],
