@@ -1,7 +1,7 @@
 import { getEnv } from '@lps/config';
-import { createAdminClient, getWorkspaceApify, getWorkspaceBilling, getWorkspaceEmail, listCatalog, listProfiles, listQuickReplies, pendingInvites, scopeDb, type Workspace } from '@lps/db';
+import { createAdminClient, listWebhooks, WEBHOOK_EVENTS, type WorkspaceWebhook, getWorkspaceApify, getWorkspaceBilling, getWorkspaceEmail, listCatalog, listProfiles, listQuickReplies, pendingInvites, scopeDb, type Workspace } from '@lps/db';
 import { CYCLES, formatBRL, QUICK_REPLY_VARIABLES, maskApiKey, maskApifyToken } from '@lps/domain';
-import { Archive, ArchiveRestore, AtSign, Building2, Radar, ChartColumn, Check, Clock, CreditCard, LogIn, MessageSquareText, Package, Plug, Plus, Route, Trash2, Unplug, UserPlus, Users, X } from 'lucide-react';
+import { Archive, ArchiveRestore, AtSign, Building2, Radar, ChartColumn, Check, Clock, CreditCard, LogIn, MessageSquareText, Package, Plug, Plus, Route, Trash2, Unplug, UserPlus, Users, Webhook, X } from 'lucide-react';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { WhatsAppConnection, whatsappIntro } from '@/components/connections/whatsapp-connection';
@@ -19,10 +19,10 @@ import { formatDate, formatDateTime } from '@/lib/lead-labels';
 import { listMcpConnections, mcpEndpoint } from '@/lib/mcp/connections';
 import {
   addMemberAction, cancelInviteAction, createWorkspaceAction, removeApifyAction, removeEmailAction, removeBillingAction, removeMemberAction, revokeMcpConnectionAction, saveApifyAction, saveBillingAction,
-  saveCatalogItemAction, saveWorkspaceAction, switchWorkspaceAction, toggleCatalogItemAction,
+  saveCatalogItemAction, saveWorkspaceAction, switchWorkspaceAction, toggleCatalogItemAction, saveWebhookAction, toggleWebhookAction, deleteWebhookAction,
 } from './actions';
 
-type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'custos' | 'servicos' | 'estrategias' | 'mensagens' | 'mcp' | 'workspaces';
+type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'custos' | 'servicos' | 'estrategias' | 'mensagens' | 'webhooks' | 'mcp' | 'workspaces';
 const ROLE = { owner: 'Dono', member: 'Membro' } as const;
 const HERE = '/painel/configuracoes';
 
@@ -74,6 +74,7 @@ export default async function ConfiguracoesPage({ searchParams }: { searchParams
     { key: 'pagamentos', label: 'Pagamentos', icon: CreditCard },
     { key: 'apify', label: 'Apify', icon: Radar },
     ...(canEdit ? [{ key: 'custos' as const, label: 'Custos', icon: ChartColumn }] : []),
+    ...(canEdit ? [{ key: 'webhooks' as const, label: 'Webhooks', icon: Webhook }] : []),
     { key: 'mcp', label: 'MCP (Claude)', icon: Plug },
     ...(isAdmin ? [{ key: 'workspaces' as const, label: 'Todos os workspaces', icon: LogIn }] : []),
   ];
@@ -149,6 +150,8 @@ export default async function ConfiguracoesPage({ searchParams }: { searchParams
           {tab === 'apify' && <ApifyTab workspaceId={workspace.id} canEdit={canEdit} />}
 
           {tab === 'custos' && canEdit && <CostsTab workspaceId={workspace.id} />}
+
+          {tab === 'webhooks' && canEdit && <WebhooksTab workspaceId={workspace.id} />}
 
           {tab === 'mcp' && <McpTab endpoint={mcpEndpoint(env.APP_URL)} />}
 
@@ -406,6 +409,105 @@ async function ApifyTab({ workspaceId, canEdit }: { workspaceId: string; canEdit
           </Section>
         </form>
       )}
+    </>
+  );
+}
+
+function WebhookFields({ hook }: { hook?: WorkspaceWebhook }) {
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Nome"><Input name="name" defaultValue={hook?.name} placeholder="Ex.: OpenBot" required /></Field>
+        <Field label="URL" hint="Para onde o POST vai. Precisa ser https://"><Input name="url" type="url" defaultValue={hook?.url} placeholder="https://…" required /></Field>
+      </div>
+      <Field label="Segredo" hint={hook ? 'Deixe vazio para manter o atual. Ele assina cada envio (HMAC-SHA256) e nunca volta para a tela.' : 'O segredo que o destino te deu (no OpenBot, na rotina do webhook). Assina cada envio (HMAC-SHA256).'}>
+        <Input name="secret" type="password" autoComplete="off" placeholder={hook ? '••••••••' : 'Cole o segredo'} required={!hook} />
+      </Field>
+      <fieldset className="space-y-1.5">
+        <legend className="text-sm font-medium">Eventos</legend>
+        {WEBHOOK_EVENTS.map((e) => (
+          <label key={e.value} className="flex items-center gap-2 text-sm">
+            <input type="checkbox" name="events" value={e.value} defaultChecked={!hook || hook.events.includes(e.value)} />
+            {e.label} <span className="text-xs text-muted-foreground">· a cada mensagem recebida numa conversa com lead ou batch (20 s depois da última da rajada)</span>
+          </label>
+        ))}
+      </fieldset>
+      {hook && (
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="active" defaultChecked={hook.active} />Ligado</label>
+      )}
+    </div>
+  );
+}
+
+function webhookHealth(hook: WorkspaceWebhook): { tone: 'success' | 'warning' | 'danger' | 'neutral'; label: string } {
+  if (!hook.active) return { tone: 'neutral', label: 'Desligado' };
+  if (!hook.last_delivery_at) return { tone: 'neutral', label: 'Sem envios ainda' };
+  if (hook.last_error) return { tone: 'danger', label: 'Com erro' };
+  return { tone: 'success', label: 'Funcionando' };
+}
+
+async function WebhooksTab({ workspaceId }: { workspaceId: string }) {
+  const hooks = await listWebhooks(createAdminClient(), workspaceId);
+  return (
+    <>
+      <Section title="Webhooks" description="Avisam outro sistema (como o agente de IA no OpenBot) do que acontece neste workspace, com um POST assinado.">
+        <ul className="-my-2 divide-y divide-border">
+          {hooks.map((hook) => {
+            const health = webhookHealth(hook);
+            return (
+              <li key={hook.id} className={`py-2.5 ${hook.active ? '' : 'opacity-70'}`}>
+                <details className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-3">
+                    <span className="grid size-8 shrink-0 place-items-center rounded-md bg-brand-muted text-brand-soft"><Webhook className="size-3.5" /></span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{hook.name}</p>
+                      <p className="truncate font-mono text-xs text-muted-foreground">{hook.url}</p>
+                      {hook.last_delivery_at && (
+                        <p className={`text-xs ${hook.last_error ? 'text-destructive' : 'text-muted-foreground'}`}>
+                          Último envio {formatDateTime(hook.last_delivery_at)} · HTTP {hook.last_status || 'sem resposta'}{hook.last_error ? ` · ${hook.last_error}` : ''}
+                        </p>
+                      )}
+                    </div>
+                    <Badge tone={health.tone}>{health.label}</Badge>
+                    <span className="text-xs text-muted-foreground group-open:hidden">Editar</span>
+                  </summary>
+                  <div className="mt-3 space-y-3 rounded-md border border-border p-4">
+                    <form action={saveWebhookAction} className="space-y-3">
+                      <input type="hidden" name="id" value={hook.id} />
+                      <WebhookFields hook={hook} />
+                      <div className="flex justify-end"><Button type="submit">Salvar</Button></div>
+                    </form>
+                    <div className="flex justify-end gap-2 border-t border-border pt-3">
+                      <form action={toggleWebhookAction}>
+                        <input type="hidden" name="id" value={hook.id} />
+                        <input type="hidden" name="active" value={String(!hook.active)} />
+                        <Button type="submit" variant="ghost">{hook.active ? 'Desligar' : 'Ligar'}</Button>
+                      </form>
+                      <form action={deleteWebhookAction}>
+                        <input type="hidden" name="id" value={hook.id} />
+                        <Button type="submit" variant="ghost"><Trash2 />Apagar</Button>
+                      </form>
+                    </div>
+                  </div>
+                </details>
+              </li>
+            );
+          })}
+          {!hooks.length && <li className="py-2.5 text-sm text-muted-foreground">Nenhum webhook ainda. Cadastre abaixo.</li>}
+        </ul>
+      </Section>
+      <form action={saveWebhookAction}>
+        <Section title="Novo webhook" footer={<Button type="submit"><Plus />Adicionar webhook</Button>}>
+          <WebhookFields />
+        </Section>
+      </form>
+      <Section title="Como funciona">
+        <ul className="list-disc space-y-1.5 pl-5 text-sm text-muted-foreground">
+          <li>O corpo é JSON: <span className="font-mono text-xs text-foreground">{'{ type: "mensagem_recebida", occurredAt, data: { workspace, contact_id, lead_id, batch_id, telefone, nome, status, mensagem } }'}</span>. Conversa pessoal, de cliente ou marcada Não contatar não é enviada.</li>
+          <li>Cabeçalhos: <span className="font-mono text-xs text-foreground">x-sharken-timestamp</span>, <span className="font-mono text-xs text-foreground">x-sharken-delivery-id</span> e <span className="font-mono text-xs text-foreground">x-sharken-signature</span> = <span className="font-mono text-xs text-foreground">sha256=HMAC(segredo, &quot;timestamp.delivery-id.corpo&quot;)</span>. Os mesmos vão também como <span className="font-mono text-xs text-foreground">x-openbot-*</span>.</li>
+          <li>Destino fora do ar (5xx, 429 ou sem resposta): reenvia o mesmo aviso em 30 s, 2 min, 10 min, 30 min e 2 h. Resposta 404 desliga o webhook; 400, 401 e 413 desistem daquele aviso.</li>
+        </ul>
+      </Section>
     </>
   );
 }

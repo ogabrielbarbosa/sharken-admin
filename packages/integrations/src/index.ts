@@ -15,4 +15,4 @@ export * from './search-variants';
 export * from './apify-costs';
 export * from './site-facts';
 export * from './zoho-mail';
-export * from './openbot';
+export * from './outbound-webhook';

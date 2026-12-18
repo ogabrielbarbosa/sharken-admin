@@ -59,7 +59,7 @@ O `pnpm db:migrate` aplica tudo o que está em `supabase/migrations/` e ainda n�
 2. `git mv supabase/pending/<arquivo>.sql supabase/migrations/`, mantendo o número (ele precisa ser maior que o da última migração aplicada; se outra entrou antes, renumere).
 3. Ajuste os testes que dependiam do comportamento antigo (o que lia o arquivo em `supabase/pending/`, que passa a ser aplicado junto com as outras; na 0039, também `close-deal.test.ts`, que espera o lead `vendido` e insere leads em `crm`/`sem_interesse`), rode `pnpm test` e `pnpm db:migrate`, e faça o commit.
 
-A 0040 (estratégias), a 0041 (tags e lembretes), a 0042 (dados do agente de prospecção) e a 0043 (agente de IA no atendimento) entraram antes dela: ao promover, renomeie para `0044_leads_stage_cleanup.sql` (e o caminho no `migrations.test.ts`).
+A 0040 (estratégias), a 0041 (tags e lembretes), a 0042 (dados do agente de prospecção), a 0043 (agente de IA no atendimento) e a 0044 (webhooks) entraram antes dela: ao promover, renomeie para `0045_leads_stage_cleanup.sql` (e o caminho no `migrations.test.ts`).
 
 Hoje: `0039_leads_stage_cleanup.sql` (Pipeline Comercial), que cria a entrada da Comercial de quem ainda está sem (mesma regra da 0038), leva as etapas antigas de `leads.stage` para `revisar`, restringe o check a `analisando`, `revisar`, `descartado`, `nao_contatar` (sem mudar o `stage_changed_at` dos leads) e recria `close_deal` sem mexer em `leads.stage`.
 
@@ -189,15 +189,17 @@ Escritas: a página do lead (abaixo), criar e apagar leads e o agente de IA no a
 - `atualizar_atendimento` muda status (menos `fechado`: fechar negócio é no painel), estado, follow-up, etapa da
   Comercial e grava nota interna (marcada como da IA), com o usuário do token como autor. `ver_atendimento` tem
   `enviado_por` (humano, agente_ia, lead) em cada mensagem.
-- Webhook de saída: cada mensagem recebida (fora do histórico) em conversa com lead ou batch, de um workspace de
-  `OPENBOT_WEBHOOK_WORKSPACES` e sem `nao_contatar`, põe o job `openbot_webhook` (um por conversa, `dedupe_key`).
-  O worker espera 20 s sem mensagem nova e manda `POST OPENBOT_WEBHOOK_URL` com o evento `mensagem_recebida` da
-  última, `x-openbot-delivery-id: msg_<id>` e `x-openbot-signature: sha256=HMAC(OPENBOT_WEBHOOK_SECRET, "<ts>.<id>.<corpo>")`.
-  503, 5xx, 429 e falha de rede reenviam o mesmo corpo e id (30 s, 2 min, 10 min, 30 min, 2 h; assinatura nova a cada
-  vez); 400/401/413 não reenviam; 404 para e loga `ALERTA` (rotina apagada). Mensagem nova durante a entrega faz o
-  mesmo job avisar de novo. Sem as três variáveis, nada é enfileirado. Código em `packages/db/src/agent-chat.ts`,
-  `agent-webhook.ts`, `packages/integrations/src/openbot.ts`, `apps/worker/src/jobs/openbot-webhook.ts` e
-  `apps/web/src/lib/mcp/chat-tools.ts`.
+- Webhooks de saída (migração 0044): cadastrados no painel, em Configurações › Webhooks (só o dono), cada um com nome,
+  URL, segredo e eventos, na tabela `workspace_webhooks` (só o servidor lê; o segredo nunca volta para a tela). Nada no
+  `.env`. Cada mensagem recebida (fora do histórico) em conversa com lead ou batch, sem `nao_contatar`, num workspace
+  com webhook ativo, põe o job `webhook_mensagem` (um por conversa, `dedupe_key`). O worker espera 20 s sem mensagem
+  nova e cria um `webhook_entrega` por webhook ativo com o evento `mensagem_recebida` da última, que faz o POST com
+  `x-sharken-delivery-id: msg_<id>`, `x-sharken-timestamp` e `x-sharken-signature: sha256=HMAC(segredo, "<ts>.<id>.<corpo>")`
+  (os mesmos também como `x-openbot-*`, que é o que o OpenBot confere). 5xx, 408, 429 e falha de rede reenviam o mesmo
+  corpo e id (30 s, 2 min, 10 min, 30 min, 2 h; assinatura nova a cada vez); outros 4xx (400/401/413) desistem daquele
+  aviso; 404 desliga o webhook e loga `ALERTA`. O resultado do último envio aparece na tela. Mensagem nova durante a
+  entrega faz o mesmo job avisar de novo. Código em `packages/db/src/agent-chat.ts`, `agent-webhook.ts`,
+  `packages/integrations/src/outbound-webhook.ts`, `apps/worker/src/jobs/webhooks.ts` e `apps/web/src/lib/mcp/chat-tools.ts`.
 
 **Tela:** Configurações › MCP (Claude) mostra o endereço, o passo a passo e as conexões autorizadas do usuário.
 

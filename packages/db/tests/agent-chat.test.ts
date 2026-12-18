@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AgentChatError, sendAgentMessage, updateAgentChat } from '../src/agent-chat';
-import { AGENT_WEBHOOK_JOB, planAgentWebhook, queueAgentWebhook } from '../src/agent-webhook';
+import { AGENT_WEBHOOK_JOB, activeWebhooks, createWebhook, listWebhooks, parseWebhookFields, planAgentWebhook, queueAgentWebhook, queueWebhookDeliveries, recordWebhookDelivery, updateWebhook, WEBHOOK_DELIVERY_JOB } from '../src/agent-webhook';
 import { getContact } from '../src/contacts';
 import { listMessages } from '../src/messages';
 import { getEntry } from '../src/pipeline-entries';
@@ -157,15 +157,14 @@ describe('webhook de mensagem recebida', () => {
     `insert into messages (workspace_id, contact_id, direction, kind, body, status, external_id, at, created_at) values ($1, $2, 'entrada', $3, $4, 'recebida', $5, $6, $6) returning id`,
     [ws, contactId, kind, body, `w-${++n}`, createdAt.toISOString()],
   );
-  const env = { OPENBOT_WEBHOOK_URL: 'https://exemplo.test/hook', OPENBOT_WEBHOOK_WORKSPACES: 'sharken' };
 
   it('espera 20 s sem mensagem nova e manda a última', async () => {
     const c = await chat();
     const t0 = new Date('2026-12-19T10:00:00Z');
     await inbound(c, t0);
     const last = await inbound(c, new Date(t0.getTime() + 5_000), 'audio', null);
-    expect(await planAgentWebhook(db, c, new Date(t0.getTime() + 15_000), null, env)).toEqual({ action: 'esperar', waitMs: 10_000 });
-    const plan = await planAgentWebhook(db, c, new Date(t0.getTime() + 26_000), null, env);
+    expect(await planAgentWebhook(db, c, new Date(t0.getTime() + 15_000), null)).toEqual({ action: 'esperar', waitMs: 10_000 });
+    const plan = await planAgentWebhook(db, c, new Date(t0.getTime() + 26_000), null);
     expect(plan).toMatchObject({ action: 'enviar', deliveryId: `msg_${last}`, messageId: last });
     if (plan.action !== 'enviar') return;
     expect(plan.event).toMatchObject({
@@ -173,38 +172,66 @@ describe('webhook de mensagem recebida', () => {
       data: { workspace: 'sharken', contact_id: c, status: 'em_conversa', mensagem: { id: last, tipo: 'audio', texto: null } },
     });
     expect(plan.event.data.telefone).toMatch(/^\d+$/);
-    expect(await planAgentWebhook(db, c, new Date(t0.getTime() + 26_000), last, env)).toMatchObject({ action: 'pular', reason: 'já avisado' });
+    expect(await planAgentWebhook(db, c, new Date(t0.getTime() + 26_000), last)).toMatchObject({ action: 'pular', reason: 'já avisado' });
   });
 
-  it('não avisa conversa pessoal, Não contatar nem workspace fora da lista', async () => {
+  it('não avisa conversa pessoal nem Não contatar', async () => {
     const at = new Date('2026-12-19T11:00:00Z');
     const later = new Date(at.getTime() + 60_000);
     const personal = await chat({ lead: false });
     await inbound(personal, at);
-    expect(await planAgentWebhook(db, personal, later, null, env)).toMatchObject({ action: 'pular' });
+    expect(await planAgentWebhook(db, personal, later, null)).toMatchObject({ action: 'pular' });
     const blocked = await chat({ status: 'nao_contatar' });
     await inbound(blocked, at);
-    expect(await planAgentWebhook(db, blocked, later, null, env)).toMatchObject({ action: 'pular' });
-    const c = await chat();
-    await inbound(c, at);
-    expect(await planAgentWebhook(db, c, later, null, { ...env, OPENBOT_WEBHOOK_WORKSPACES: 'primo' })).toMatchObject({ action: 'pular' });
+    expect(await planAgentWebhook(db, blocked, later, null)).toMatchObject({ action: 'pular' });
   });
 
-  it('a rajada cai num job só; sem configuração não enfileira', async () => {
+  const hook = { name: 'OpenBot', url: 'https://exemplo.test/hook', secret: 'segredo-com-16-caracteres', events: ['mensagem_recebida' as const], active: true };
+
+  it('a rajada cai num job só; sem webhook ativo não enfileira', async () => {
     const c = (await getContact(db, await chat()))!;
+    const count = async (type: string) => Number((await pg.query<{ n: string }>(`select count(*) n from jobs where type = $1 and workspace_id = $2`, [type, ws])).rows[0]!.n);
+    await pg.query(`delete from jobs where workspace_id = $1`, [ws]);
+    await pg.query(`delete from workspace_webhooks where workspace_id = $1`, [ws]);
     await queueAgentWebhook(db, c, now);
-    const count = async () => Number((await pg.query<{ n: string }>(`select count(*) n from jobs where type = $1 and payload->>'contact_id' = $2`, [AGENT_WEBHOOK_JOB, c.id])).rows[0]!.n);
-    expect(await count()).toBe(0);
-    vi.stubEnv('OPENBOT_WEBHOOK_URL', env.OPENBOT_WEBHOOK_URL);
-    vi.stubEnv('OPENBOT_WEBHOOK_WORKSPACES', 'sharken');
+    expect(await count(AGENT_WEBHOOK_JOB)).toBe(0);
+    await createWebhook(db, ws, { ...hook, active: false });
     await queueAgentWebhook(db, c, now);
-    expect(await count()).toBe(0); // sem o segredo, nada
-    vi.stubEnv('OPENBOT_WEBHOOK_SECRET', 'x');
+    expect(await count(AGENT_WEBHOOK_JOB)).toBe(0); // desligado não conta
+    await createWebhook(db, ws, hook);
     await queueAgentWebhook(db, c, now);
     await queueAgentWebhook(db, c, now);
-    expect(await count()).toBe(1);
+    expect(await count(AGENT_WEBHOOK_JOB)).toBe(1);
     const personal = (await getContact(db, await chat({ lead: false })))!;
     await queueAgentWebhook(db, personal, now);
-    expect(Number((await pg.query<{ n: string }>(`select count(*) n from jobs where payload->>'contact_id' = $1`, [personal.id])).rows[0]!.n)).toBe(0);
+    expect(await count(AGENT_WEBHOOK_JOB)).toBe(1);
+
+    const active = await activeWebhooks(db, ws, 'mensagem_recebida');
+    expect(active.map((w) => w.active)).toEqual([true]);
+    await queueWebhookDeliveries(db, active, 'msg_x', '{}');
+    await queueWebhookDeliveries(db, active, 'msg_x', '{}');
+    expect(await count(WEBHOOK_DELIVERY_JOB)).toBe(1);
+  });
+
+  it('cadastro, resultado da entrega e 404 desligando', async () => {
+    await pg.query(`delete from workspace_webhooks where workspace_id = $1`, [ws]);
+    await createWebhook(db, ws, hook);
+    const [w] = await listWebhooks(db, ws);
+    await recordWebhookDelivery(db, ws, w!.id, { status: 404, error: 'sumiu', disable: true });
+    const [after] = await listWebhooks(db, ws);
+    expect(after).toMatchObject({ active: false, last_status: 404, last_error: 'sumiu' });
+    await updateWebhook(db, ws, w!.id, { active: true, name: 'Outro' });
+    expect((await listWebhooks(db, ws))[0]).toMatchObject({ active: true, name: 'Outro', secret: hook.secret });
+  });
+
+  it('confere os campos do formulário', () => {
+    const base = { name: 'OpenBot', url: 'https://signal.openbot.run/v1/webhooks/x', secret: 'a'.repeat(32), events: ['mensagem_recebida'], active: true };
+    expect(parseWebhookFields(base, true)).toMatchObject({ name: 'OpenBot', secret: 'a'.repeat(32), events: ['mensagem_recebida'] });
+    expect(parseWebhookFields({ ...base, url: 'http://exemplo.com' }, true)).toHaveProperty('error');
+    expect(parseWebhookFields({ ...base, url: 'nada' }, true)).toHaveProperty('error');
+    expect(parseWebhookFields({ ...base, secret: '' }, true)).toHaveProperty('error');
+    expect(parseWebhookFields({ ...base, secret: '' }, false)).not.toHaveProperty('secret');
+    expect(parseWebhookFields({ ...base, secret: 'curto' }, false)).toHaveProperty('error');
+    expect(parseWebhookFields({ ...base, events: ['outro'] }, true)).toHaveProperty('error');
   });
 });

@@ -39,7 +39,7 @@ describe('migrações', () => {
     expect(rows.map((r) => r.relname)).toEqual([
       'apify_runs', 'batch_leads', 'batches', 'calls', 'charges', 'clients', 'contacts', 'contracts', 'do_not_contact', 'email_links', 'emails', 'events',
       'jobs', 'lead_assets', 'lead_duplicate_dismissals', 'leads', 'material_links', 'messages', 'pages', 'pipeline_entries', 'platform_admins', 'quick_replies', 'responsible_events', 'search_terms', 'service_catalog', 'services', 'sites', 'user_profiles', 'videos', 'whatsapp_connection',
-      'workspace_apify', 'workspace_billing', 'workspace_email', 'workspace_invites', 'workspace_members', 'workspaces',
+      'workspace_apify', 'workspace_billing', 'workspace_email', 'workspace_invites', 'workspace_members', 'workspace_webhooks', 'workspaces',
     ]);
     expect(rows.every((r) => r.relrowsecurity)).toBe(true);
   });

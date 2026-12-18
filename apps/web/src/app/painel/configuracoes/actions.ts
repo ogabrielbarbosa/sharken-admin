@@ -1,7 +1,7 @@
 'use server';
 
 import { DEFAULT_QUICK_REPLIES } from '@lps/config';
-import { avatarPathOf, removeAvatar, saveProfile, uploadAvatar, addDefaultQuickReplies, createQuickReply, deleteQuickReply, reorderQuickReplies, updateQuickReply, createAdminClient, createCatalogItem, deleteWorkspaceApify, deleteWorkspaceEmail, getWorkspaceEmail, deleteWorkspaceBilling, getWorkspaceBilling, inviteToWorkspace, saveWorkspaceApify, saveWorkspaceBilling, scopeDb, slugify, updateCatalogItem } from '@lps/db';
+import { avatarPathOf, removeAvatar, saveProfile, uploadAvatar, addDefaultQuickReplies, createQuickReply, deleteQuickReply, reorderQuickReplies, updateQuickReply, createAdminClient, createCatalogItem, createWebhook, deleteWebhook, parseWebhookFields, updateWebhook, deleteWorkspaceApify, deleteWorkspaceEmail, getWorkspaceEmail, deleteWorkspaceBilling, getWorkspaceBilling, inviteToWorkspace, saveWorkspaceApify, saveWorkspaceBilling, scopeDb, slugify, updateCatalogItem } from '@lps/db';
 import { abacateKeyMode, AVATAR_MAX_BYTES, parseProfileName, parseApifyToken, parseQuickReply, type QuickReplyFields, parseBRLToCents, CYCLES, type Cycle } from '@lps/domain';
 import { abacatePay, apifyAccount, revokeZohoToken } from '@lps/integrations';
 import { randomBytes } from 'node:crypto';
@@ -14,7 +14,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { abacateWebhookUrl } from '@/lib/billing';
 
 const HERE = '/painel/configuracoes';
-type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'servicos' | 'mensagens' | 'mcp' | 'workspaces';
+type Tab = 'workspace' | 'membros' | 'whatsapp' | 'email' | 'pagamentos' | 'apify' | 'servicos' | 'mensagens' | 'webhooks' | 'mcp' | 'workspaces';
 const back = (aba: Tab, msg: { erro?: string; ok?: string }): never =>
   redirect(`${HERE}?${new URLSearchParams({ aba, ...(msg.erro ? { erro: msg.erro } : {}), ...(msg.ok ? { ok: msg.ok } : {}) })}`);
 
@@ -324,4 +324,50 @@ export async function revokeMcpConnectionAction(formData: FormData) {
   if (error) back('mcp', { erro: 'Não foi possível desconectar. Tente de novo.' });
   revalidatePath(HERE);
   back('mcp', { ok: 'Conexão removida. A ferramenta perdeu o acesso.' });
+}
+
+/** Webhooks de saída: só o dono. O segredo nunca volta para a tela; vazio na edição mantém o atual. */
+function webhookForm(formData: FormData, creating: boolean) {
+  const fields = parseWebhookFields({
+    name: text(formData, 'name'),
+    url: text(formData, 'url'),
+    secret: text(formData, 'secret'),
+    events: formData.getAll('events').map(String),
+    active: creating || formData.get('active') === 'on',
+  }, creating);
+  if ('error' in fields) back('webhooks', { erro: fields.error });
+  return fields as Exclude<typeof fields, { error: string }>;
+}
+
+export async function saveWebhookAction(formData: FormData) {
+  const { workspace } = await requireOwner('webhooks');
+  const id = text(formData, 'id');
+  const db = createAdminClient();
+  try {
+    if (id) {
+      await updateWebhook(db, workspace.id, id, webhookForm(formData, false));
+    } else {
+      const fields = webhookForm(formData, true);
+      await createWebhook(db, workspace.id, { ...fields, secret: fields.secret! });
+    }
+  } catch (err) {
+    back('webhooks', { erro: (err as Error).message });
+  }
+  revalidatePath(HERE);
+  back('webhooks', { ok: id ? 'Webhook salvo.' : 'Webhook criado. Ele recebe as próximas mensagens das conversas com lead ou batch.' });
+}
+
+export async function toggleWebhookAction(formData: FormData) {
+  const { workspace } = await requireOwner('webhooks');
+  const active = text(formData, 'active') === 'true';
+  await updateWebhook(createAdminClient(), workspace.id, text(formData, 'id'), { active });
+  revalidatePath(HERE);
+  back('webhooks', { ok: active ? 'Webhook ligado.' : 'Webhook desligado: nada mais é enviado para ele.' });
+}
+
+export async function deleteWebhookAction(formData: FormData) {
+  const { workspace } = await requireOwner('webhooks');
+  await deleteWebhook(createAdminClient(), workspace.id, text(formData, 'id'));
+  revalidatePath(HERE);
+  back('webhooks', { ok: 'Webhook apagado.' });
 }
