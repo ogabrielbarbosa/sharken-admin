@@ -2,6 +2,7 @@ import { statusAfterInbound, looksLikeStopRequest, type Contact, type HistoryEve
 import type { Db } from './client';
 import { requireWorkspace } from './scope';
 import { createContact, findContactByLid, findContactByPhone, setContactStatus, updateContact } from './contacts';
+import { queueAgentWebhook } from './agent-webhook';
 import { enqueueJob } from './jobs';
 import { getLead, logEvent, updateLead } from './leads';
 import { advanceEntry, getEntry } from './pipeline-entries';
@@ -220,6 +221,14 @@ async function ingestMessage(db: Db, e: MessageEvent, now: Date, history = false
     await logEvent(db, contact.lead_id, 'pedido_parar', { message_id: row.id });
   }
   await applyInboundStatus(db, contact, now, history ? { at: e.at } : undefined);
+  if (!history) {
+    // Agente de IA externo: só põe o aviso na fila; falha aqui não pode perder a mensagem recebida.
+    try {
+      await queueAgentWebhook(db, contact, now);
+    } catch (err) {
+      console.error('whatsapp-ingest: aviso ao agente de IA falhou', (err as Error).message);
+    }
+  }
   return contact;
 }
 

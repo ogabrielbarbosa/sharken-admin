@@ -186,9 +186,10 @@ export function createEvolutionProvider(config: EvolutionConfig): WhatsAppProvid
     q ? { quoted: { key: { id: q.externalId, remoteJid: `${number}@s.whatsapp.net`, fromMe: q.fromMe }, message: { conversation: q.text } } } : {};
 
   return {
-    async sendText({ phoneE164, text, quoted }) {
+    async sendText({ phoneE164, text, quoted, typingMs }) {
       const number = phoneE164.replace(/\D/g, '');
-      return post('/message/sendText', { number, text, ...quote(number, quoted) });
+      // `delay`: a Evolution mostra "digitando..." por esse tempo antes de enviar.
+      return post('/message/sendText', { number, text, ...(typingMs ? { delay: Math.round(typingMs) } : {}), ...quote(number, quoted) });
     },
 
     async sendMedia({ phoneE164, media, caption, quoted }) {

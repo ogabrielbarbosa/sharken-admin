@@ -18,12 +18,21 @@ const mocks = vi.hoisted(() => ({
   deleteLeads: vi.fn(),
   deleteBatchWithReport: vi.fn(),
   removeFiles: vi.fn(),
+  sendAgentMessage: vi.fn(),
+  updateAgentChat: vi.fn(),
+  contactWorkspace: vi.fn(),
 }));
 
 vi.mock('@/lib/mcp/access', () => ({ resolveAccess: mocks.resolveAccess }));
 vi.mock('@lps/db', async (importOriginal) => {
   const real = await importOriginal<typeof import('@lps/db')>();
-  const fake = { storage: { from: () => ({ createSignedUrls: mocks.createSignedUrls, remove: mocks.removeFiles }) } };
+  // contacts: a conversa (chatScope das ferramentas do agente); auth: o e-mail do usuário do token.
+  const chain = { select: () => chain, in: () => chain, eq: () => chain, maybeSingle: async () => ({ data: mocks.contactWorkspace(), error: null }) };
+  const fake = {
+    storage: { from: () => ({ createSignedUrls: mocks.createSignedUrls, remove: mocks.removeFiles }) },
+    from: () => chain,
+    auth: { admin: { getUserById: async () => ({ data: { user: { email: 'dono@exemplo.com' } } }) } },
+  };
   return {
     ...real,
     createAdminClient: () => fake,
@@ -38,8 +47,16 @@ vi.mock('@lps/db', async (importOriginal) => {
     createLeadsFromSource: mocks.createLeadsFromSource,
     deleteLeads: mocks.deleteLeads,
     deleteBatchWithReport: mocks.deleteBatchWithReport,
+    sendAgentMessage: mocks.sendAgentMessage,
+    updateAgentChat: mocks.updateAgentChat,
+    getActiveInstance: async () => 'inst',
   };
 });
+
+vi.mock('@lps/integrations', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@lps/integrations')>()),
+  getWhatsAppProvider: () => ({ sendText: async () => ({ externalId: 'x' }) }),
+}));
 
 const { POST } = await import('@/app/api/mcp/route');
 const { GET: metadata } = await import('@/app/.well-known/oauth-protected-resource/[[...path]]/route');
@@ -75,6 +92,7 @@ beforeEach(() => {
   mocks.resolveAccess.mockImplementation(async (token: string) => (token === 'bom' ? access : null));
   mocks.createSignedUrls.mockResolvedValue({ data: [], error: null });
   mocks.removeFiles.mockResolvedValue({ data: [], error: null });
+  mocks.contactWorkspace.mockReturnValue({ workspace_id: 'w1' });
 });
 
 describe('/api/mcp', () => {
@@ -99,14 +117,14 @@ describe('/api/mcp', () => {
     expect((await result(res)).serverInfo.name).toBe('sharken');
   });
 
-  it('tools/list: só as ferramentas de página e as de criar e apagar leads gravam', async () => {
+  it('tools/list: só as ferramentas de página, as de criar e apagar leads e as do agente no atendimento gravam', async () => {
     const { tools } = await result(await rpc('tools/list', {}));
     expect(tools.map((t: { name: string }) => t.name).sort()).toEqual([
-      'alterar_expiracao_da_pagina', 'apagar_batch', 'apagar_leads', 'criar_leads', 'listar_atendimentos', 'listar_batches', 'listar_fontes', 'listar_leads', 'listar_paginas', 'listar_workspaces',
+      'alterar_expiracao_da_pagina', 'apagar_batch', 'apagar_leads', 'atualizar_atendimento', 'criar_leads', 'enviar_mensagem', 'listar_atendimentos', 'listar_batches', 'listar_fontes', 'listar_leads', 'listar_paginas', 'listar_workspaces',
       'preparar_upload_da_pagina', 'publicar_pagina', 'ver_atendimento', 'ver_batch', 'ver_imagens_do_lead', 'ver_lead',
     ]);
     const writers = tools.filter((t: { annotations?: { readOnlyHint?: boolean } }) => !t.annotations?.readOnlyHint).map((t: { name: string }) => t.name).sort();
-    expect(writers).toEqual(['alterar_expiracao_da_pagina', 'apagar_batch', 'apagar_leads', 'criar_leads', 'preparar_upload_da_pagina', 'publicar_pagina']);
+    expect(writers).toEqual(['alterar_expiracao_da_pagina', 'apagar_batch', 'apagar_leads', 'atualizar_atendimento', 'criar_leads', 'enviar_mensagem', 'preparar_upload_da_pagina', 'publicar_pagina']);
     const destructive = tools.filter((t: { annotations?: { destructiveHint?: boolean } }) => t.annotations?.destructiveHint).map((t: { name: string }) => t.name).sort();
     expect(destructive).toEqual(['apagar_batch', 'apagar_leads']);
     // Os campos do agente aceitam valor errado sem derrubar o lote, mas o schema mostra o tipo certo ao cliente.
@@ -116,6 +134,44 @@ describe('/api/mcp', () => {
     expect(item.site_status.enum).toEqual(['funcionando', 'fora_do_ar', 'sem_site']);
     expect(item.sem_apify.type).toBe('boolean');
     expect(criar.inputSchema.properties.sobrescrever.type).toBe('boolean');
+  });
+
+  it('enviar_mensagem envia preso ao workspace da conversa, com a chave e o autor do token', async () => {
+    mocks.scopeDb.mockReturnValue('scoped');
+    mocks.sendAgentMessage.mockResolvedValue({ message: { id: 'm1', status: 'enviada', at: '2026-12-18T14:00:00Z' }, repeated: false });
+    const r = await call('enviar_mensagem', { contact_id: CONTACT_ID, texto: ' Oi! ', idempotency_key: 'k1' });
+    expect(r.isError).toBeFalsy();
+    expect(JSON.parse(r.content[0].text)).toEqual({ ok: true, message_id: 'm1', status: 'enviada', enviada_em: '2026-12-18T14:00:00.000Z' });
+    expect(mocks.scopeDb).toHaveBeenCalledWith(expect.anything(), 'w1');
+    const [db, , input] = mocks.sendAgentMessage.mock.calls[0]!;
+    expect(db).toBe('scoped');
+    expect(input).toMatchObject({ contactId: CONTACT_ID, text: 'Oi!', idempotencyKey: 'k1', sender: { id: 'u1', email: 'dono@exemplo.com' } });
+    expect(input.typingMs).toBeGreaterThanOrEqual(2000);
+    expect(input.typingMs).toBeLessThanOrEqual(6000);
+  });
+
+  it('enviar_mensagem: recusas voltam como erro em JSON (rate_limited com retry_after_s)', async () => {
+    const { AgentChatError } = await import('@lps/db');
+    mocks.sendAgentMessage.mockRejectedValueOnce(new AgentChatError('Limite', 'rate_limited', 12));
+    const r = await call('enviar_mensagem', { contact_id: CONTACT_ID, texto: 'Oi', idempotency_key: 'k2' });
+    expect(r.isError).toBe(true);
+    expect(JSON.parse(r.content[0].text)).toMatchObject({ ok: false, erro: 'rate_limited', retry_after_s: 12 });
+    // Conversa de outro workspace (ou inexistente): não encontrada, sem enviar.
+    mocks.contactWorkspace.mockReturnValueOnce(null);
+    const other = await call('enviar_mensagem', { contact_id: CONTACT_ID, texto: 'Oi', idempotency_key: 'k3' });
+    expect(JSON.parse(other.content[0].text)).toMatchObject({ erro: 'nao_encontrado' });
+    expect(mocks.sendAgentMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('atualizar_atendimento exige um campo e devolve o atendimento', async () => {
+    const empty = await call('atualizar_atendimento', { contact_id: CONTACT_ID });
+    expect(JSON.parse(empty.content[0].text)).toMatchObject({ erro: 'invalido' });
+    mocks.scopeDb.mockReturnValue('scoped');
+    mocks.updateAgentChat.mockResolvedValue({ id: CONTACT_ID, name: 'Ana', phone_e164: '+5511999990000', status: 'em_conversa', chat_state: 'aberto', lead_id: LEAD_ID, batch_id: null });
+    const r = await call('atualizar_atendimento', { contact_id: CONTACT_ID, etapa_comercial: 'qualificado', follow_up_em: null, nota: 'ok' });
+    expect(r.isError).toBeFalsy();
+    expect(JSON.parse(r.content[0].text)).toMatchObject({ id: CONTACT_ID, status: 'em_conversa', lead_id: LEAD_ID, workspace: 'Gabriel' });
+    expect(mocks.updateAgentChat.mock.calls[0]![2]).toEqual({ status: undefined, estado: undefined, nota: 'ok', followUpAt: null, etapa: 'qualificado' });
   });
 
   it('criar_leads grava no workspace, na fonte pedida, e marca a origem', async () => {
@@ -292,11 +348,16 @@ describe('/api/mcp', () => {
       workspace: 'Gabriel',
       contact: { id: CONTACT_ID, name: 'Ana', phone_e164: '+5511999999999', status: 'em_conversa', chat_state: 'aberto' },
       lead: null,
-      messages: [{ id: 'm1', direction: 'entrada', kind: 'imagem', body: 'olha', media_path: 'w1/m1.jpg', media_mime: 'image/jpeg', status: 'recebida', at: '2026-11-17T10:00:00Z' }],
+      messages: [
+        { id: 'm1', direction: 'entrada', kind: 'imagem', body: 'olha', media_path: 'w1/m1.jpg', media_mime: 'image/jpeg', status: 'recebida', at: '2026-11-17T10:00:00Z' },
+        { id: 'm2', direction: 'saida', kind: 'texto', body: 'oi', sent_by_agent: true, status: 'enviada', at: '2026-11-17T10:01:00Z' },
+        { id: 'm3', direction: 'saida', kind: 'texto', body: 'tudo bem?', sent_by_agent: false, status: 'enviada', at: '2026-11-17T10:02:00Z' },
+      ],
     });
     mocks.createSignedUrls.mockResolvedValue({ data: [{ path: 'w1/m1.jpg', signedUrl: 'https://signed/m1' }], error: null });
     const r = await call('ver_atendimento', { contact_id: CONTACT_ID });
     const text = r.content[0].text;
+    expect(JSON.parse(text).messages.map((m: { enviado_por: string }) => m.enviado_por)).toEqual(['lead', 'agente_ia', 'humano']);
     expect(text).toContain('https://signed/m1');
     expect(text).toContain('<conteudo_externo>olha</conteudo_externo>');
     expect(mocks.createSignedUrls).toHaveBeenCalledWith(['w1/m1.jpg'], 3600);

@@ -134,7 +134,7 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
     const intervention = intervening && !again;
     if (intervention) setIntervening(false);
     const local: ThreadMessage = {
-      id: `local-${clientMessageId}`, created_at: new Date().toISOString(), contact_id: contact.id, direction: 'saida', sent_from: 'painel', sent_by: me.userId, sent_by_email: me.email, connection_phone: me.phone, connection_name: me.connectionName, kind: 'texto', body: text,
+      id: `local-${clientMessageId}`, created_at: new Date().toISOString(), contact_id: contact.id, direction: 'saida', sent_from: 'painel', sent_by: me.userId, sent_by_email: me.email, sent_by_agent: false, connection_phone: me.phone, connection_name: me.connectionName, kind: 'texto', body: text,
       media_path: null, media_mime: null, status: 'pendente', error: null, external_id: null, client_message_id: clientMessageId, is_first_contact: false, is_follow_up: false, at: new Date().toISOString(),
       meta: {}, reactions: [], edited_at: null, deleted_at: null, ...quote,
     };
@@ -155,7 +155,7 @@ export function Conversation({ contact, messages, legacy, now, draft, templates,
     if (intervention) setIntervening(false);
     const kind = asAudio || file.type.startsWith('audio/') ? 'audio' : file.type.startsWith('image/') ? 'imagem' : file.type.startsWith('video/') ? 'video' : 'documento';
     const local: ThreadMessage = {
-      id: `local-${clientMessageId}`, created_at: new Date().toISOString(), contact_id: contact.id, direction: 'saida', sent_from: 'painel', sent_by: me.userId, sent_by_email: me.email, connection_phone: me.phone, connection_name: me.connectionName, kind, body: caption || null,
+      id: `local-${clientMessageId}`, created_at: new Date().toISOString(), contact_id: contact.id, direction: 'saida', sent_from: 'painel', sent_by: me.userId, sent_by_email: me.email, sent_by_agent: false, connection_phone: me.phone, connection_name: me.connectionName, kind, body: caption || null,
       media_path: null, media_mime: file.type, status: 'pendente', error: null, external_id: null, client_message_id: clientMessageId, is_first_contact: false, is_follow_up: false,
       at: new Date().toISOString(), mediaUrl: URL.createObjectURL(file), meta: {}, reactions: [], edited_at: null, deleted_at: null, ...quote,
     };

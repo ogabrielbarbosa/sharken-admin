@@ -53,6 +53,8 @@ export type Message = {
   /** Usuário que enviou pelo painel. Nulo nas recebidas, nas do celular e nas anteriores à migração 0026. */
   sent_by: string | null;
   sent_by_email: string | null;
+  /** Enviada pelo agente de IA externo pelo MCP (enviar_mensagem, migração 0043). */
+  sent_by_agent: boolean;
   /** Conexão do WhatsApp no momento do envio. Nula nas recebidas, nas notas e nas anteriores à migração 0028. */
   connection_phone: string | null;
   connection_name: string | null;
@@ -77,6 +79,13 @@ export type Message = {
   /** Apagada para todos no WhatsApp. O conteúdo continua guardado, só para o painel. */
   deleted_at: string | null;
 };
+
+/** Quem disse a mensagem, para o agente de IA saber o que já foi dito por quem. Notas e logs são do time (humano). */
+export type MessageAuthor = 'humano' | 'agente_ia' | 'lead';
+export function messageAuthor(m: Pick<Message, 'direction' | 'sent_by_agent'>): MessageAuthor {
+  if (m.direction === 'entrada') return 'lead';
+  return m.sent_by_agent ? 'agente_ia' : 'humano';
+}
 
 /** `reason` e `note`: motivo e observação de quem fechou o atendimento (só no log que vai para Fechado). */
 export type ChatLog = { field: 'estado' | 'responsavel' | 'status'; from: string | null; to: string | null; reason?: string; note?: string };

@@ -46,7 +46,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Mudança de etapa da Comercial como log da conversa, no lugar do status do número. */
 function stageLog(e: { id: string; created_at: string; data: Record<string, unknown> }, contactId: string, label: string): ThreadMessage {
   return {
-    id: `etapa-${e.id}`, created_at: e.created_at, contact_id: contactId, direction: 'log', sent_from: null, sent_by: null, sent_by_email: null, connection_phone: null, connection_name: null,
+    id: `etapa-${e.id}`, created_at: e.created_at, contact_id: contactId, direction: 'log', sent_from: null, sent_by: null, sent_by_email: null, sent_by_agent: false, connection_phone: null, connection_name: null,
     kind: 'texto', body: null, media_path: null, media_mime: null, status: 'recebida', error: null, external_id: null, client_message_id: null, is_first_contact: false, is_follow_up: false,
     at: e.created_at, meta: {}, reactions: [], edited_at: null, deleted_at: null, quoted_external_id: null, quoted_preview: null, logLabel: label,
   } as ThreadMessage;

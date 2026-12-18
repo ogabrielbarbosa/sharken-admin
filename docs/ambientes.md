@@ -59,7 +59,7 @@ O `pnpm db:migrate` aplica tudo o que está em `supabase/migrations/` e ainda n�
 2. `git mv supabase/pending/<arquivo>.sql supabase/migrations/`, mantendo o número (ele precisa ser maior que o da última migração aplicada; se outra entrou antes, renumere).
 3. Ajuste os testes que dependiam do comportamento antigo (o que lia o arquivo em `supabase/pending/`, que passa a ser aplicado junto com as outras; na 0039, também `close-deal.test.ts`, que espera o lead `vendido` e insere leads em `crm`/`sem_interesse`), rode `pnpm test` e `pnpm db:migrate`, e faça o commit.
 
-A 0040 (estratégias), a 0041 (tags e lembretes) e a 0042 (dados do agente de prospecção) entraram antes dela: ao promover, renomeie para `0043_leads_stage_cleanup.sql` (e o caminho no `migrations.test.ts`).
+A 0040 (estratégias), a 0041 (tags e lembretes), a 0042 (dados do agente de prospecção) e a 0043 (agente de IA no atendimento) entraram antes dela: ao promover, renomeie para `0044_leads_stage_cleanup.sql` (e o caminho no `migrations.test.ts`).
 
 Hoje: `0039_leads_stage_cleanup.sql` (Pipeline Comercial), que cria a entrada da Comercial de quem ainda está sem (mesma regra da 0038), leva as etapas antigas de `leads.stage` para `revisar`, restringe o check a `analisando`, `revisar`, `descartado`, `nao_contatar` (sem mudar o `stage_changed_at` dos leads) e recria `close_deal` sem mexer em `leads.stage`.
 
@@ -135,7 +135,7 @@ Os crons de retenção e de cobranças vencidas (`/api/cron/overdue`, 7h de Bras
 
 Endpoint: `https://admin.sharkenapps.com/api/mcp` (Streamable HTTP, sem estado). Lê batches, leads por coluna,
 tudo de um lead (com briefing e imagens) e atendimentos. Cada usuário vê os próprios workspaces; o administrador vê todos.
-A única escrita é a página do lead (abaixo).
+Escritas: a página do lead (abaixo), criar e apagar leads e o agente de IA no atendimento (abaixo).
 
 **Páginas publicadas (`publicar_pagina`, `preparar_upload_da_pagina`, `alterar_expiracao_da_pagina`, `listar_paginas`)**
 - O agente manda o HTML completo de um lead; o servidor grava na tabela `pages` (id aleatório de 10 caracteres)
@@ -177,6 +177,27 @@ A única escrita é a página do lead (abaixo).
 - O token emitido é uma sessão do usuário marcada com `client_id`; a migração 0020 recusa insert/update/delete de
   sessões com esse claim. Tabela nova com política para `authenticated` precisa da mesma restrição (o teste de
   migrações falha se faltar).
+
+**Agente de IA no atendimento (OpenBot, SDR), desde 2026-12-18**
+- `enviar_mensagem` (contact_id, texto até 4000, idempotency_key até 128, responder_mensagem_id opcional) manda texto
+  pela conexão do workspace da conversa, com "digitando..." de 2 a 6 s (`delay` da Evolution), pelo mesmo `sendMessage`
+  do painel (Não contatar, pedido para parar e limite de follow-up valem igual; a regra de atendimento aberto/responsável,
+  que é das pessoas, não). Recusa conversa sem `lead_id` e sem `batch_id` (pessoal ou de cliente) e status
+  `nao_contatar`/`perdido`. Limite: 1 a cada 20 s por conversa e 30 por hora no workspace (erro `rate_limited` com
+  `retry_after_s`). A mensagem leva `messages.sent_by_agent` (migração 0043), e o painel mostra "IA" no balão.
+  A chave vira `client_message_id = ia:<workspace>:<chave>`: repetir devolve o primeiro envio.
+- `atualizar_atendimento` muda status (menos `fechado`: fechar negócio é no painel), estado, follow-up, etapa da
+  Comercial e grava nota interna (marcada como da IA), com o usuário do token como autor. `ver_atendimento` tem
+  `enviado_por` (humano, agente_ia, lead) em cada mensagem.
+- Webhook de saída: cada mensagem recebida (fora do histórico) em conversa com lead ou batch, de um workspace de
+  `OPENBOT_WEBHOOK_WORKSPACES` e sem `nao_contatar`, põe o job `openbot_webhook` (um por conversa, `dedupe_key`).
+  O worker espera 20 s sem mensagem nova e manda `POST OPENBOT_WEBHOOK_URL` com o evento `mensagem_recebida` da
+  última, `x-openbot-delivery-id: msg_<id>` e `x-openbot-signature: sha256=HMAC(OPENBOT_WEBHOOK_SECRET, "<ts>.<id>.<corpo>")`.
+  503, 5xx, 429 e falha de rede reenviam o mesmo corpo e id (30 s, 2 min, 10 min, 30 min, 2 h; assinatura nova a cada
+  vez); 400/401/413 não reenviam; 404 para e loga `ALERTA` (rotina apagada). Mensagem nova durante a entrega faz o
+  mesmo job avisar de novo. Sem as três variáveis, nada é enfileirado. Código em `packages/db/src/agent-chat.ts`,
+  `agent-webhook.ts`, `packages/integrations/src/openbot.ts`, `apps/worker/src/jobs/openbot-webhook.ts` e
+  `apps/web/src/lib/mcp/chat-tools.ts`.
 
 **Tela:** Configurações › MCP (Claude) mostra o endereço, o passo a passo e as conexões autorizadas do usuário.
 

@@ -93,7 +93,13 @@ async function assertCanReply(db: Db, contact: Contact, userId: string, interven
 export async function sendMessage(
   db: Db,
   provider: Pick<WhatsAppProvider, 'sendText'> & Partial<Pick<WhatsAppProvider, 'sendMedia'>>,
-  input: { contactId: string; text: string; clientMessageId: string; media?: OutboundMedia & { path: string }; quotedExternalId?: string | null; sender?: MessageSender; intervention?: boolean },
+  input: {
+    contactId: string; text: string; clientMessageId: string; media?: OutboundMedia & { path: string }; quotedExternalId?: string | null; sender?: MessageSender; intervention?: boolean;
+    /** Agente de IA pelo MCP (sendAgentMessage): não passa pela regra de atendimento, que é das pessoas, e a mensagem leva a marca da IA. */
+    byAgent?: boolean;
+    /** "digitando..." antes de enviar o texto. */
+    typingMs?: number;
+  },
   now: Date,
 ): Promise<Message> {
   const text = input.text.trim();
@@ -109,7 +115,7 @@ export async function sendMessage(
   const previous = await findByClientId(db, input.clientMessageId);
   if (previous) return previous;
 
-  if (input.sender) await assertCanReply(db, contact, input.sender.id, !!input.intervention);
+  if (input.sender && !input.byAgent) await assertCanReply(db, contact, input.sender.id, !!input.intervention);
 
   const kind = outreachKind(contact.status, !!contact.responded_at, await outreachCount(db, contact));
   const blocked = sendBlockReason(contact, {
@@ -134,6 +140,7 @@ export async function sendMessage(
     sent_from: 'painel',
     sent_by: input.sender?.id ?? null,
     sent_by_email: input.sender?.email ?? null,
+    sent_by_agent: !!input.byAgent,
     kind: media?.kind ?? 'texto',
     body: text || null,
     media_path: media?.path ?? null,
@@ -154,7 +161,7 @@ export async function sendMessage(
       if (!provider.sendMedia) throw new Error('Este provedor não envia arquivos.');
       ({ externalId } = await provider.sendMedia({ phoneE164: contact.phone_e164, media, caption: media.kind === 'audio' ? null : text || null, quoted }));
     } else {
-      ({ externalId } = await provider.sendText({ phoneE164: contact.phone_e164, text, clientMessageId: input.clientMessageId, quoted }));
+      ({ externalId } = await provider.sendText({ phoneE164: contact.phone_e164, text, clientMessageId: input.clientMessageId, quoted, typingMs: input.typingMs }));
     }
   } catch (err) {
     const invalid = (err as { invalidNumber?: boolean }).invalidNumber === true;

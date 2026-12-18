@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertCircle, Ban, Calendar, Check, CheckCheck, Clock, History, Reply, RotateCcw, StickyNote } from 'lucide-react';
+import { AlertCircle, Ban, Bot, Calendar, Check, CheckCheck, Clock, History, Reply, RotateCcw, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MemberProfile, Message } from '@lps/domain';
 import { clock, dayKey, dayLabel } from '@/lib/crm';
@@ -52,13 +52,13 @@ function Ticks({ status, pop }: { status: Message['status']; pop: boolean }) {
 export type ThreadPeople = { contactName: string; contactAvatar: string | null; contactSeed: string; meName: string; meAvatar: string | null; profiles: Record<string, MemberProfile> };
 
 /** Mesmo lado e mesmo autor: troca de membro quebra a sequência, para cada um aparecer. */
-const sameSender = (a: ThreadMessage, b: ThreadMessage) => a.direction === b.direction && a.sent_from === b.sent_from && a.sent_by === b.sent_by;
+const sameSender = (a: ThreadMessage, b: ThreadMessage) => a.direction === b.direction && a.sent_from === b.sent_from && a.sent_by === b.sent_by && !!a.sent_by_agent === !!b.sent_by_agent;
 
 function NoteBubble({ m, people }: { m: ThreadMessage; people: ThreadPeople }) {
   return (
     <div className="my-2 flex items-end justify-end gap-2">
       <div className="max-w-[70%] rounded-xl border border-amber-500/25 bg-amber-950/40 px-3.5 py-2.5">
-        <p className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-amber-300/80"><StickyNote className="size-3" />Nota interna</p>
+        <p className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-amber-300/80"><StickyNote className="size-3" />{m.sent_by_agent ? 'Nota do agente de IA' : 'Nota interna'}</p>
         <p className="whitespace-pre-wrap break-words text-sm text-amber-50/90">{m.body}</p>
         <p className="mt-1 text-right text-[11px] text-amber-200/50">{clock(m.at)}</p>
       </div>
@@ -153,6 +153,7 @@ function Bubble({ m, onRetry, onReply, quote, showMeta, people, now, animate }: 
         )}
         {showMeta && m.status !== 'erro' && (
           <p className="mt-1 flex items-center gap-1 px-1 text-[11px] text-muted-foreground">
+            {mine && m.sent_by_agent && <span data-tip="Enviada pelo agente de IA" className="inline-flex cursor-default items-center gap-0.5 font-medium text-brand-soft"><Bot className="size-3" />IA ·</span>}
             {mine && <Ticks key={m.status} status={m.status} pop={animate} />}
             {m.edited_at && <span data-tip={m.meta?.original_body ? `Antes: ${m.meta.original_body}` : undefined} className="cursor-default italic">editada ·</span>}
             {clock(m.at)} {dayKey(new Date(m.at)) !== dayKey(now) && new Date(m.at).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' })}

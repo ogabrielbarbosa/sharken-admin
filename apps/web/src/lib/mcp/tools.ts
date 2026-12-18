@@ -13,7 +13,7 @@ import {
   type Db,
   type LeadSummary,
 } from '@lps/db';
-import { batchName, buildBriefing, describeEvent, type CommercialStage, type Contact, type Lead, type LeadAsset, type Message } from '@lps/domain';
+import { batchName, buildBriefing, describeEvent, messageAuthor, type CommercialStage, type Contact, type Lead, type LeadAsset, type Message } from '@lps/domain';
 import { wrapExternal } from './external';
 import { imageBlocks, leadImageSources, type McpContent } from './images';
 
@@ -103,7 +103,7 @@ async function signedUrls(db: Db, bucket: 'lead-assets' | 'whatsapp-media', path
 const materialPaths = (assets: LeadAsset[]) =>
   assets.filter((a) => a.status === 'pronto').flatMap((a) => a.extracted_images ?? []);
 
-function contactView(c: Contact) {
+export function contactView(c: Contact) {
   return {
     id: c.id,
     // Nome do perfil do WhatsApp: quem escolhe é o contato.
@@ -112,6 +112,7 @@ function contactView(c: Contact) {
     status: c.status,
     chat_state: c.chat_state,
     origin: c.origin,
+    lead_id: c.lead_id,
     batch_id: c.batch_id,
     first_contact_at: c.first_contact_at,
     responded_at: c.responded_at,
@@ -146,6 +147,7 @@ function messageView(m: Message, signed: Map<string, string>) {
     id: m.id,
     at: m.at,
     direction: m.direction,
+    enviado_por: messageAuthor(m),
     kind: m.kind,
     status: m.status,
     quoted_preview: m.quoted_preview,
@@ -284,7 +286,7 @@ export function registerTools(server: McpServer, { db, access }: Ctx): void {
 
   server.registerTool('ver_atendimento', {
     title: 'Ver atendimento',
-    description: 'Uma conversa: contato, resumo do lead ligado e as mensagens em ordem (direção, tipo, texto, horário, status), notas internas incluídas. Mídias vêm por link assinado de 1 hora.',
+    description: 'Uma conversa: contato, resumo do lead ligado e as mensagens em ordem (direção, quem enviou em `enviado_por`: humano, agente_ia ou lead; tipo, texto, horário, status), notas internas incluídas. Mídias vêm por link assinado de 1 hora.',
     inputSchema: z.object({
       contact_id: z.string(),
       limite: limit(500).describe('mensagens mais recentes; padrão 100'),

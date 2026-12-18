@@ -39,7 +39,8 @@ export type OutboundMedia = { kind: 'imagem' | 'video' | 'documento' | 'audio'; 
 export type QuotedMessage = { externalId: string; fromMe: boolean; text: string };
 
 export interface WhatsAppProvider {
-  sendText(input: { phoneE164: string; text: string; clientMessageId: string; quoted?: QuotedMessage | null }): Promise<{ externalId: string }>;
+  /** `typingMs`: "digitando..." por esse tempo antes de enviar. */
+  sendText(input: { phoneE164: string; text: string; clientMessageId: string; quoted?: QuotedMessage | null; typingMs?: number }): Promise<{ externalId: string }>;
   /** Imagem, vídeo e documento com legenda; áudio vai como mensagem de voz. */
   sendMedia(input: { phoneE164: string; media: OutboundMedia; caption: string | null; quoted?: QuotedMessage | null }): Promise<{ externalId: string }>;
   normalize(raw: unknown): WhatsAppEvent[];
